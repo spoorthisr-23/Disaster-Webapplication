@@ -1,5 +1,5 @@
 kind: wasmer.io/App.v0
-name: Larvel
+name: WebApp
 owner: spoorthi-23
 package: .
 
