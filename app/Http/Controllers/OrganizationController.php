@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\DisasterEvent;
 use App\Models\Organization;
 use App\Models\Shelter;
 use App\Models\Resource;
@@ -11,6 +12,7 @@ use App\Models\EmergencyRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class OrganizationController extends Controller
 {
@@ -158,6 +160,23 @@ class OrganizationController extends Controller
             }
         })->get();
 
+        // 6. Disaster Events linked to organization's SOS requests or operating area
+        $eventIds = $allRequests->pluck('disaster_event_id')->filter()->unique()->values()->toArray();
+        $disasterEvents = DisasterEvent::query()
+            ->where(function ($q) use ($eventIds, $org) {
+                if (!empty($eventIds)) {
+                    $q->whereIn('id', $eventIds);
+                }
+                if (!empty($org->area)) {
+                    $method = empty($eventIds) ? 'where' : 'orWhere';
+                    $q->{$method}('location_name', 'like', '%' . trim($org->area) . '%');
+                }
+                if (empty($eventIds) && empty($org->area)) {
+                    $q->whereRaw('1 = 0');
+                }
+            })
+            ->get();
+
         return response()->json([
             'organization' => [
                 'id' => $org->id,
@@ -173,7 +192,188 @@ class OrganizationController extends Controller
             'camps_and_shelters' => $this->buildShelterSummary($shelters),
             'distributions' => $this->buildDistributionSummary($allDistributions),
             'recent_activities' => $this->buildRecentActivities($allRequests, $allDistributions, $volunteers),
+            'map_data' => $this->buildMapData($shelters, $resources, $allRequests, $disasterEvents, $volunteers),
         ]);
+    }
+
+    /**
+     * Build strictly scoped, PII-sanitized map data using only verified database coordinates.
+     */
+    private function buildMapData($shelters, $resources, $requests, $disasterEvents, $volunteers): array
+    {
+        $shelterIds = $shelters->pluck('shelter_id')->map(fn ($id) => (int) $id)->all();
+        $campShelterIds = [];
+
+        if (!empty($shelterIds)) {
+            if (Schema::hasTable('camp_inventories')) {
+                $campShelterIds = array_merge(
+                    $campShelterIds,
+                    DB::table('camp_inventories')->whereIn('shelter_id', $shelterIds)->pluck('shelter_id')->all()
+                );
+            }
+            if (Schema::hasTable('camp_daily_reports')) {
+                $campShelterIds = array_merge(
+                    $campShelterIds,
+                    DB::table('camp_daily_reports')->whereIn('shelter_id', $shelterIds)->pluck('shelter_id')->all()
+                );
+            }
+        }
+        $campShelterIdMap = array_flip(array_map('intval', array_unique($campShelterIds)));
+
+        $camps = [];
+        $generalShelters = [];
+        $shelterCoordsById = [];
+
+        foreach ($shelters as $s) {
+            $sid = (int) $s->shelter_id;
+            $lat = is_numeric($s->latitude) ? (float) $s->latitude : null;
+            $lng = is_numeric($s->longitude) ? (float) $s->longitude : null;
+            $cap = is_numeric($s->capacity) ? (int) $s->capacity : null;
+            $occ = is_numeric($s->current_occupancy) ? (int) $s->current_occupancy : null;
+            $avail = ($cap !== null && $occ !== null) ? max(0, $cap - $occ) : null;
+            $rawStatus = $s->status ?? null;
+            $activityStatus = $rawStatus !== null
+                ? (strtoupper((string) $rawStatus) === 'CLOSED' ? 'Inactive' : 'Active')
+                : null;
+
+            if ($lat !== null && $lng !== null) {
+                $shelterCoordsById[$sid] = [
+                    'latitude' => $lat,
+                    'longitude' => $lng,
+                    'shelter_name' => $s->shelter_name,
+                ];
+            }
+
+            $isCamp = isset($campShelterIdMap[$sid])
+                || preg_match('/\b(camp|evacuation center)\b/i', (string) $s->shelter_name) === 1;
+
+            if ($isCamp) {
+                $camps[] = [
+                    'shelter_id' => $sid,
+                    'camp_name' => $s->shelter_name,
+                    'location' => $s->area,
+                    'latitude' => $lat,
+                    'longitude' => $lng,
+                    'current_occupancy' => $occ,
+                    'total_capacity' => $cap,
+                    'available_capacity' => $avail,
+                    'status' => $rawStatus,
+                    'activity_status' => $activityStatus,
+                ];
+            } else {
+                $generalShelters[] = [
+                    'shelter_id' => $sid,
+                    'shelter_name' => $s->shelter_name,
+                    'area' => $s->area,
+                    'latitude' => $lat,
+                    'longitude' => $lng,
+                    'capacity' => $cap,
+                    'current_occupancy' => $occ,
+                    'available_capacity' => $avail,
+                    'status' => $rawStatus,
+                ];
+            }
+        }
+
+        $eventCoordsById = [];
+        $mappedEvents = [];
+        foreach ($disasterEvents as $ev) {
+            $eid = (int) $ev->id;
+            $lat = is_numeric($ev->latitude) ? (float) $ev->latitude : null;
+            $lng = is_numeric($ev->longitude) ? (float) $ev->longitude : null;
+            if ($lat !== null && $lng !== null) {
+                $eventCoordsById[$eid] = ['latitude' => $lat, 'longitude' => $lng];
+            }
+            $mappedEvents[] = [
+                'id' => $eid,
+                'title' => $ev->title,
+                'type' => $ev->type,
+                'severity' => $ev->severity,
+                'status' => $ev->status,
+                'location_name' => $ev->location_name,
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'radius_km' => is_numeric($ev->radius_km) ? (float) $ev->radius_km : null,
+                'affected_population' => is_numeric($ev->affected_population) ? (int) $ev->affected_population : null,
+            ];
+        }
+
+        $mappedRequests = [];
+        foreach ($requests as $req) {
+            $sid = !empty($req->shelter_id) ? (int) $req->shelter_id : null;
+            $eid = !empty($req->disaster_event_id) ? (int) $req->disaster_event_id : null;
+            $lat = null;
+            $lng = null;
+            $coordSource = null;
+
+            if ($sid !== null && isset($shelterCoordsById[$sid])) {
+                $lat = $shelterCoordsById[$sid]['latitude'];
+                $lng = $shelterCoordsById[$sid]['longitude'];
+                $coordSource = 'shelter';
+            } elseif ($eid !== null && isset($eventCoordsById[$eid])) {
+                $lat = $eventCoordsById[$eid]['latitude'];
+                $lng = $eventCoordsById[$eid]['longitude'];
+                $coordSource = 'disaster_event';
+            }
+
+            $mappedRequests[] = [
+                'id' => (int) $req->id,
+                'request_number' => $req->request_number,
+                'request_type' => $req->request_type,
+                'location_name' => $req->location_name,
+                'people_affected' => is_numeric($req->people_affected) ? (int) $req->people_affected : null,
+                'priority' => $req->priority,
+                'status' => $req->status,
+                'shelter_id' => $sid,
+                'disaster_event_id' => $eid,
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'coordinate_source' => $coordSource,
+            ];
+        }
+
+        $mappedResources = [];
+        foreach ($resources as $res) {
+            $mappedResources[] = [
+                'resource_id' => (int) $res->resource_id,
+                'item_name' => $res->item_name,
+                'category' => $res->category,
+                'quantity_available' => is_numeric($res->quantity_available) ? (int) $res->quantity_available : null,
+                'unit' => $res->unit,
+                'warehouse_location' => $res->warehouse_location,
+                'latitude' => null,
+                'longitude' => null,
+            ];
+        }
+
+        $mappedVolunteers = [];
+        foreach ($volunteers as $vol) {
+            $sid = !empty($vol->shelter_id) ? (int) $vol->shelter_id : null;
+            $coords = ($sid !== null && isset($shelterCoordsById[$sid])) ? $shelterCoordsById[$sid] : null;
+            $mappedVolunteers[] = [
+                'volunteer_id' => (int) $vol->volunteer_id,
+                'name' => $vol->name,
+                'skills' => $vol->skills,
+                'assigned_area' => $vol->assigned_area,
+                'shelter_id' => $sid,
+                'shelter_name' => $coords['shelter_name'] ?? null,
+                'is_available' => (bool) $vol->is_available,
+                'assignment_status' => $vol->assignment_status,
+                'current_activity' => $vol->current_activity,
+                'latitude' => $coords['latitude'] ?? null,
+                'longitude' => $coords['longitude'] ?? null,
+                'coordinate_source' => $coords ? 'assigned_shelter' : null,
+            ];
+        }
+
+        return [
+            'camps' => $camps,
+            'shelters' => $generalShelters,
+            'resources' => $mappedResources,
+            'disaster_events' => $mappedEvents,
+            'sos_requests' => $mappedRequests,
+            'volunteers' => $mappedVolunteers,
+        ];
     }
 
     private function buildMainStatistics($requests, $distributions, $volunteers, $resources): array

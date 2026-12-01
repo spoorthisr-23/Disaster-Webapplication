@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api';
 import { StatusBadge } from './StatusBadge';
+import { OrganizationMapView } from './OrganizationMapView';
 import { 
   LayoutDashboard,
   Package,
@@ -328,6 +329,7 @@ export function OrganizationDashboardView({
 
   const sidebarLinks = [
     { id: 'overview', label: 'Main Overview', icon: LayoutDashboard },
+    { id: 'map', label: 'Operations Map View', icon: MapPin },
     { 
       id: 'shelters', 
       label: 'Shelter Capacity Requests', 
@@ -415,7 +417,19 @@ export function OrganizationDashboardView({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveSection(activeSection === 'map' ? 'overview' : 'map')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                activeSection === 'map'
+                  ? 'bg-blue-600 border-blue-600 text-white shadow-xs'
+                  : 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>{activeSection === 'map' ? 'Back to Overview' : 'Map View'}</span>
+            </button>
             <button
               onClick={handleRefresh}
               disabled={refreshing}
@@ -1193,6 +1207,16 @@ export function OrganizationDashboardView({
               )}
             </div>
           </section>
+        )}
+
+        {activeSection === 'map' && (
+          <OrganizationMapView
+            mapData={dashboardData?.map_data}
+            organization={organization}
+            loading={loading}
+            error={error}
+            onRetry={() => loadDashboard(selectedOrgId)}
+          />
         )}
       </div>
 

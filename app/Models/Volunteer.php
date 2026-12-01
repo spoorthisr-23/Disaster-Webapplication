@@ -20,6 +20,7 @@ class Volunteer extends Model
         'skills',
         'assigned_area',
         'organization_id',
+        'shelter_id',
         'is_available',
         'assignment_status',
         'current_activity',

@@ -16,6 +16,8 @@ class Shelter extends Model
     protected $fillable = [
         'shelter_name',
         'area',
+        'latitude',
+        'longitude',
         'capacity',
         'current_occupancy',
         'status',

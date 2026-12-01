@@ -16,6 +16,7 @@ import {
   X,
   ChevronDown,
   Activity,
+  MapPin,
 } from 'lucide-react';
 
 export function Sidebar({
@@ -38,6 +39,7 @@ export function Sidebar({
   // Nested attributes inside Organization Command Hub
   const orgSubItems = [
     { id: 'overview', label: 'Main Overview', icon: LayoutDashboard },
+    { id: 'map', label: 'Map View', icon: MapPin },
     { id: 'shelters', label: 'Shelter Capacity Requests', icon: Home, badge: '585 free' },
     { id: 'inventory', label: 'Resource Inventory', icon: Package },
     { id: 'volunteers', label: 'Volunteer Roster', icon: HeartHandshake, badge: '2' },

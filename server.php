@@ -318,6 +318,206 @@ if (strpos($uri, '/api') === 0) {
         $srStmt->execute([$orgId]);
         $shelterRequests = $srStmt->fetchAll();
 
+        // 7. Strictly Scoped & PII-Sanitized Map Data
+        $mapSheltersRaw = array_values(array_filter($shelters, fn($s) => (int) ($s['organization_id'] ?? 0) === (int) $orgId));
+        $mapShelterIds = array_map(fn($s) => (int) $s['shelter_id'], $mapSheltersRaw);
+        $campShelterIdMap = [];
+        if (!empty($mapShelterIds)) {
+            $placeholders = implode(',', array_fill(0, count($mapShelterIds), '?'));
+            foreach (['camp_inventories', 'camp_daily_reports'] as $campTable) {
+                try {
+                    $cStmt = $pdo->prepare("SELECT DISTINCT shelter_id FROM {$campTable} WHERE shelter_id IN ({$placeholders})");
+                    $cStmt->execute($mapShelterIds);
+                    foreach ($cStmt->fetchAll(PDO::FETCH_COLUMN) as $csid) {
+                        $campShelterIdMap[(int) $csid] = true;
+                    }
+                } catch (\Throwable $e) {
+                }
+            }
+        }
+
+        $mapCamps = [];
+        $mapGeneralShelters = [];
+        $shelterCoordsById = [];
+        foreach ($mapSheltersRaw as $s) {
+            $sid = (int) $s['shelter_id'];
+            $lat = isset($s['latitude']) && is_numeric($s['latitude']) ? (float) $s['latitude'] : null;
+            $lng = isset($s['longitude']) && is_numeric($s['longitude']) ? (float) $s['longitude'] : null;
+            $capVal = isset($s['capacity']) && is_numeric($s['capacity']) ? (int) $s['capacity'] : null;
+            $occVal = isset($s['current_occupancy']) && is_numeric($s['current_occupancy']) ? (int) $s['current_occupancy'] : null;
+            $availVal = ($capVal !== null && $occVal !== null) ? max(0, $capVal - $occVal) : null;
+            $rawStatus = $s['status'] ?? null;
+            $activityStatus = $rawStatus !== null ? (strtoupper((string) $rawStatus) === 'CLOSED' ? 'Inactive' : 'Active') : null;
+
+            if ($lat !== null && $lng !== null) {
+                $shelterCoordsById[$sid] = [
+                    'latitude' => $lat,
+                    'longitude' => $lng,
+                    'shelter_name' => $s['shelter_name'],
+                ];
+            }
+
+            $isCamp = isset($campShelterIdMap[$sid])
+                || preg_match('/\b(camp|evacuation center)\b/i', (string) ($s['shelter_name'] ?? '')) === 1;
+
+            if ($isCamp) {
+                $mapCamps[] = [
+                    'shelter_id' => $sid,
+                    'camp_name' => $s['shelter_name'],
+                    'location' => $s['area'],
+                    'latitude' => $lat,
+                    'longitude' => $lng,
+                    'current_occupancy' => $occVal,
+                    'total_capacity' => $capVal,
+                    'available_capacity' => $availVal,
+                    'status' => $rawStatus,
+                    'activity_status' => $activityStatus,
+                ];
+            } else {
+                $mapGeneralShelters[] = [
+                    'shelter_id' => $sid,
+                    'shelter_name' => $s['shelter_name'],
+                    'area' => $s['area'],
+                    'latitude' => $lat,
+                    'longitude' => $lng,
+                    'capacity' => $capVal,
+                    'current_occupancy' => $occVal,
+                    'available_capacity' => $availVal,
+                    'status' => $rawStatus,
+                ];
+            }
+        }
+
+        $scopedRequests = array_values(array_filter($requests, fn($r) =>
+            (int) ($r['organization_id'] ?? 0) === (int) $orgId
+            || (!empty($r['shelter_id']) && in_array((int) $r['shelter_id'], $mapShelterIds, true))
+        ));
+
+        $eventIds = array_values(array_unique(array_filter(array_map(fn($r) => (int) ($r['disaster_event_id'] ?? 0), $scopedRequests))));
+        $orgArea = trim((string) ($org['area'] ?? ''));
+        $mapEvents = [];
+        $eventCoordsById = [];
+        try {
+            $evRows = [];
+            if (!empty($eventIds) && $orgArea !== '') {
+                $ph = implode(',', array_fill(0, count($eventIds), '?'));
+                $evStmt = $pdo->prepare("SELECT id, title, type, severity, status, location_name, latitude, longitude, radius_km, affected_population FROM disaster_events WHERE id IN ({$ph}) OR location_name LIKE ?");
+                $evStmt->execute([...$eventIds, '%' . $orgArea . '%']);
+                $evRows = $evStmt->fetchAll();
+            } elseif (!empty($eventIds)) {
+                $ph = implode(',', array_fill(0, count($eventIds), '?'));
+                $evStmt = $pdo->prepare("SELECT id, title, type, severity, status, location_name, latitude, longitude, radius_km, affected_population FROM disaster_events WHERE id IN ({$ph})");
+                $evStmt->execute($eventIds);
+                $evRows = $evStmt->fetchAll();
+            } elseif ($orgArea !== '') {
+                $evStmt = $pdo->prepare("SELECT id, title, type, severity, status, location_name, latitude, longitude, radius_km, affected_population FROM disaster_events WHERE location_name LIKE ?");
+                $evStmt->execute(['%' . $orgArea . '%']);
+                $evRows = $evStmt->fetchAll();
+            }
+
+            foreach ($evRows as $ev) {
+                $eid = (int) $ev['id'];
+                $lat = isset($ev['latitude']) && is_numeric($ev['latitude']) ? (float) $ev['latitude'] : null;
+                $lng = isset($ev['longitude']) && is_numeric($ev['longitude']) ? (float) $ev['longitude'] : null;
+                if ($lat !== null && $lng !== null) {
+                    $eventCoordsById[$eid] = ['latitude' => $lat, 'longitude' => $lng];
+                }
+                $mapEvents[] = [
+                    'id' => $eid,
+                    'title' => $ev['title'],
+                    'type' => $ev['type'],
+                    'severity' => $ev['severity'],
+                    'status' => $ev['status'],
+                    'location_name' => $ev['location_name'],
+                    'latitude' => $lat,
+                    'longitude' => $lng,
+                    'radius_km' => isset($ev['radius_km']) && is_numeric($ev['radius_km']) ? (float) $ev['radius_km'] : null,
+                    'affected_population' => isset($ev['affected_population']) && is_numeric($ev['affected_population']) ? (int) $ev['affected_population'] : null,
+                ];
+            }
+        } catch (\Throwable $e) {
+        }
+
+        $mapSosRequests = [];
+        foreach ($scopedRequests as $req) {
+            $sid = !empty($req['shelter_id']) ? (int) $req['shelter_id'] : null;
+            $eid = !empty($req['disaster_event_id']) ? (int) $req['disaster_event_id'] : null;
+            $lat = null;
+            $lng = null;
+            $coordSource = null;
+            if ($sid !== null && isset($shelterCoordsById[$sid])) {
+                $lat = $shelterCoordsById[$sid]['latitude'];
+                $lng = $shelterCoordsById[$sid]['longitude'];
+                $coordSource = 'shelter';
+            } elseif ($eid !== null && isset($eventCoordsById[$eid])) {
+                $lat = $eventCoordsById[$eid]['latitude'];
+                $lng = $eventCoordsById[$eid]['longitude'];
+                $coordSource = 'disaster_event';
+            }
+            $mapSosRequests[] = [
+                'id' => (int) $req['id'],
+                'request_number' => $req['request_number'] ?? null,
+                'request_type' => $req['request_type'],
+                'location_name' => $req['location_name'],
+                'people_affected' => isset($req['people_affected']) && is_numeric($req['people_affected']) ? (int) $req['people_affected'] : null,
+                'priority' => $req['priority'] ?? null,
+                'status' => $req['status'] ?? null,
+                'shelter_id' => $sid,
+                'disaster_event_id' => $eid,
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'coordinate_source' => $coordSource,
+            ];
+        }
+
+        $mapResources = [];
+        foreach (array_filter($resources, fn($r) => (int) ($r['organization_id'] ?? 0) === (int) $orgId) as $res) {
+            $mapResources[] = [
+                'resource_id' => (int) $res['resource_id'],
+                'item_name' => $res['item_name'],
+                'category' => $res['category'],
+                'quantity_available' => isset($res['quantity_available']) && is_numeric($res['quantity_available']) ? (int) $res['quantity_available'] : null,
+                'unit' => $res['unit'] ?? 'units',
+                'warehouse_location' => $res['warehouse_location'] ?? null,
+                'latitude' => null,
+                'longitude' => null,
+            ];
+        }
+
+        $mapVolunteers = [];
+        foreach ($volunteers as $vol) {
+            $belongsToOrg = (int) ($vol['organization_id'] ?? 0) === (int) $orgId
+                || ($orgArea !== '' && stripos((string) ($vol['assigned_area'] ?? ''), $orgArea) !== false);
+            if (!$belongsToOrg) {
+                continue;
+            }
+            $sid = !empty($vol['shelter_id']) ? (int) $vol['shelter_id'] : null;
+            $coords = ($sid !== null && isset($shelterCoordsById[$sid])) ? $shelterCoordsById[$sid] : null;
+            $mapVolunteers[] = [
+                'volunteer_id' => (int) $vol['volunteer_id'],
+                'name' => $vol['name'],
+                'skills' => $vol['skills'] ?? null,
+                'assigned_area' => $vol['assigned_area'] ?? null,
+                'shelter_id' => $sid,
+                'shelter_name' => $coords['shelter_name'] ?? null,
+                'is_available' => !empty($vol['is_available']),
+                'assignment_status' => $vol['assignment_status'] ?? null,
+                'current_activity' => $vol['current_activity'] ?? null,
+                'latitude' => $coords['latitude'] ?? null,
+                'longitude' => $coords['longitude'] ?? null,
+                'coordinate_source' => $coords ? 'assigned_shelter' : null,
+            ];
+        }
+
+        $mapData = [
+            'camps' => $mapCamps,
+            'shelters' => $mapGeneralShelters,
+            'resources' => $mapResources,
+            'disaster_events' => $mapEvents,
+            'sos_requests' => $mapSosRequests,
+            'volunteers' => $mapVolunteers,
+        ];
+
         // Inventory computations
         $foodPackets = (int) array_sum(array_column(array_filter($resources, fn($r) => stripos($r['item_name'], 'Food') !== false || stripos($r['category'], 'Food') !== false || stripos($r['item_name'], 'MRE') !== false), 'quantity_available'));
         $waterBottles = (int) array_sum(array_column(array_filter($resources, fn($r) => stripos($r['item_name'], 'Water') !== false || stripos($r['category'], 'Water') !== false), 'quantity_available'));
@@ -439,6 +639,7 @@ if (strpos($uri, '/api') === 0) {
             'emergency_requests' => $requests,
             'recent_activities' => $activities,
             'recent_activity' => $activities,
+            'map_data' => $mapData,
         ]);
         exit;
     }
@@ -576,8 +777,11 @@ if (strpos($uri, '/api') === 0) {
             ? "New Shelter Designation Request: $shelterName"
             : "Shelter Capacity Expansion: $shelterName (+$requestedCap spaces)";
 
-        $ins = $pdo->prepare("INSERT INTO emergency_requests (disaster_event_id, request_type, description, location_name, shelter_id, people_affected, priority, requester_name, requester_phone, status, organization_id, created_at) VALUES (1, ?, ?, ?, ?, ?, 'high', ?, ?, 'pending_approval', ?, NOW())");
-        $ins->execute([$title, $reason, $area, $shelterId, $requestedCap, $contact, $phone, $orgId]);
+        $requestNumber = 'REQ-2026-' . strtoupper(substr(bin2hex(random_bytes(2)), 0, 4));
+        $disasterId = (int) ($pdo->query("SELECT id FROM disaster_events ORDER BY id ASC LIMIT 1")->fetchColumn() ?: 1);
+
+        $ins = $pdo->prepare("INSERT INTO emergency_requests (request_number, disaster_event_id, request_type, description, location_name, shelter_id, people_affected, priority, requester_name, requester_phone, status, organization_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'high', ?, ?, 'pending_approval', ?, NOW(), NOW())");
+        $ins->execute([$requestNumber, $disasterId, $title, $reason, $area, $shelterId, $requestedCap, $contact, $phone, $orgId]);
         $newId = $pdo->lastInsertId();
 
         $sel = $pdo->prepare("SELECT * FROM emergency_requests WHERE id = ?");
