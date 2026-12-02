@@ -1,0 +1,456 @@
+# Android REST API Contract (`ANDROID_API_CONTRACT.md`)
+
+**Backend Stack:** Laravel 13 (`routes/api.php`) · Laravel Sanctum v4 · Eloquent ORM · TiDB Cloud (MySQL-compatible)  
+**Default Envelope:** Every Android endpoint returns JSON in `{ "success": bool, "message": string, "data": object|array|null, "errors": object|null }`.
+
+---
+
+## 1. Base Headers & Authentication Token Requirements
+
+### Required Request Headers
+- `Accept: application/json`
+- `Content-Type: application/json` *(for `POST`, `PUT`, `PATCH` JSON bodies)*
+- `Authorization: Bearer <plainTextToken>` *(required **only** on protected endpoints; omit on public endpoints)*
+
+### Authentication & Role Matrix
+| Category | Bearer Token Required? | Accepted Roles / Rules |
+|---|---|---|
+| **Affected People SOS, Tracking, Offline Sync** | **No** | Fully anonymous; no citizen login, profile, or phone/name required. |
+| **Public Reads (`/api/v1/disaster-events*`, `/api/v1/shelters*`)** | **No** | Open public GET access (`throttle:public-read`: 60/min per IP). |
+| **Volunteer Auth (`/api/volunteer/register`, `login`, `forgot-password`, `reset-password`)** | **No** | Login accepts `identifier` or `email` matching **email**, **`VOL-YYYY-NNNN` (`volunteer_code`)**, or numeric **`volunteer_id`**. |
+| **Volunteer Self-Service & Tasks (`/api/volunteer/*`, `/api/assignments/{id}/*`)** | **Yes (`auth:sanctum`)** | User must have `volunteer` role (or linked volunteer profile). Volunteers can only modify their own profile and assignments. |
+| **Emergency Alert Management (`/api/v1/emergency-alerts*`)** | **Yes (`auth:sanctum`)** | Admins/Organizations can manage alerts; Volunteers can update status only on alerts assigned to them. |
+| **Dispatch & Camp Admin (`/api/assignments`, `POST/PATCH /api/v1/disaster-events*`, `POST /api/v1/shelters`)** | **Yes (`auth:sanctum`)** | Restricted to `admin` or `organization` roles (`403` for `volunteer`). |
+| **Shelter Occupancy (`PATCH /api/v1/shelters/{id}/occupancy`)** | **Yes (`auth:sanctum`)** | Allowed for `admin`, owning `organization`, or a `volunteer` actively assigned to that relief camp. |
+
+### Token Lifecycle & Revocation Rules
+- Tokens are issued by `POST /api/volunteer/register` and `POST /api/volunteer/login` (`token_type: "Bearer"`).
+- `POST /api/volunteer/logout` revokes only the active token used in `Authorization: Bearer ...`.
+- `POST /api/volunteer/reset-password` revokes **all** Sanctum tokens for that user across devices (`$user->tokens()->delete()`), requiring fresh login.
+
+---
+
+## 2. Complete Android API Endpoint Directory
+
+### A. Public Affected-People & Offline Sync Endpoints
+| Method | Endpoint URL | Auth | Rate Limit | Body Limit | Controller Action |
+|---|---|---|---|---|---|
+| `POST` | `/api/emergency-alerts` | None | `10/min`, `60/hr` per IP | `64 KB` | Anonymous one-tap SOS intake |
+| `GET` | `/api/emergency-alerts/track/{trackingCode}` | None | `60/min` per IP | — | Anonymous SOS tracking & status timeline |
+| `POST` | `/api/offline-alerts/sync` | None *(optional token)* | `20/min` per IP | `512 KB` | Batch offline P2P SOS sync (`1–50` messages) |
+
+### B. Volunteer Authentication & Self-Service (`/api/volunteer/*`)
+| Method | Endpoint URL | Auth | Rate Limit | Body Limit | Controller Action |
+|---|---|---|---|---|---|
+| `POST` | `/api/volunteer/register` | None | `5/min` per IP+id | `64 KB` | Volunteer sign-up + Sanctum token |
+| `POST` | `/api/volunteer/login` | None | `5/min` per IP+id | `64 KB` | Login via Email / `volunteer_code` / `volunteer_id` |
+| `POST` | `/api/volunteer/forgot-password` | None | `3/10min` per IP+id | `64 KB` | Issue 6-digit OTP in `password_reset_tokens` |
+| `POST` | `/api/volunteer/reset-password` | None | `5/min` per IP+id | `64 KB` | Verify 6-digit OTP + reset password |
+| `POST` | `/api/volunteer/logout` | `Bearer` (`volunteer`) | Standard | — | Revoke active Sanctum token |
+| `GET` | `/api/volunteer/profile` | `Bearer` (`volunteer`) | Standard | — | Get authenticated volunteer profile |
+| `PUT` | `/api/volunteer/profile` | `Bearer` (`volunteer`) | Standard | `64 KB` | Update name, phone, skills, experience, area |
+| `PATCH` | `/api/volunteer/availability` | `Bearer` (`volunteer`) | Standard | `64 KB` | Toggle `is_available` & `assignment_status` |
+| `PATCH` | `/api/volunteer/location` | `Bearer` (`volunteer`) | Standard | `64 KB` | Share or clear voluntary GPS coordinates |
+| `GET` | `/api/volunteer/assignments` | `Bearer` (`volunteer`) | Standard | — | List volunteer assignments (`?status=&assignment_type=`) |
+| `GET` | `/api/volunteer/camps` | `Bearer` (`volunteer`) | Standard | — | List active assigned relief camps |
+| `POST` | `/api/volunteer/reports` | `Bearer` (`volunteer`) | Standard | `64 KB` | Submit field/activity completion report |
+
+### C. Assignment Workflow (`/api/assignments/*`)
+| Method | Endpoint URL | Auth | Body Limit | Controller Action |
+|---|---|---|---|---|
+| `POST` | `/api/assignments` | `Bearer` (`admin`/`organization`) | `64 KB` | Assign volunteer to SOS or relief camp (`409` on conflict) |
+| `PATCH` | `/api/assignments/{id}/accept` | `Bearer` (`volunteer` owner) | — | Accept assignment |
+| `PATCH` | `/api/assignments/{id}/reject` | `Bearer` (`volunteer` owner) | `64 KB` | Reject assignment with reason |
+| `PATCH` | `/api/assignments/{id}/status` | `Bearer` (`volunteer` owner) | `64 KB` | Move assignment to `in_progress`, `completed`, or `cancelled` |
+
+### D. Emergency Alerts, Disaster Events & Shelters (`/api/v1/*`)
+| Method | Endpoint URL | Auth | Rate Limit | Body Limit | Controller Action |
+|---|---|---|---|---|---|
+| `GET` | `/api/v1/emergency-alerts` | `Bearer` | Standard | — | List emergency requests/alerts (`?status=&source=&alert_type=`) |
+| `GET` | `/api/v1/emergency-alerts/{id}` | `Bearer` | Standard | — | Retrieve alert detail + status history |
+| `PATCH` | `/api/v1/emergency-alerts/{id}/status` | `Bearer` | Standard | `64 KB` | Transition status (`submitted`→`pending`→`assigned`→`accepted`→`in_progress`→`resolved`) |
+| `GET` | `/api/v1/disaster-events` | None | `60/min` per IP | — | List disaster events (`?status=active&type=&severity=`) |
+| `GET` | `/api/v1/disaster-events/{id}` | None | `60/min` per IP | — | Retrieve single disaster event |
+| `POST` | `/api/v1/disaster-events` | `Bearer` (`admin`/`org`) | Standard | `64 KB` | Create disaster event |
+| `PATCH` | `/api/v1/disaster-events/{id}` | `Bearer` (`admin`/`org`) | Standard | `64 KB` | Update disaster event |
+| `GET` | `/api/v1/shelters` | None | `60/min` per IP | — | List shelters/camps (`?status=OPEN&camp_type=&has_medical=1`) |
+| `GET` | `/api/v1/shelters/{id}` | None | `60/min` per IP | — | Retrieve single shelter/camp |
+| `GET` | `/api/v1/shelters/nearby` | None | `60/min` per IP | — | Nearest open shelters (`?lat=&lng=&radius_km=50&limit=20`) |
+| `POST` | `/api/v1/shelters` | `Bearer` (`admin`/`org`) | Standard | `64 KB` | Create shelter/camp |
+| `PATCH` | `/api/v1/shelters/{id}/occupancy` | `Bearer` (`admin`/`org`/camp `volunteer`) | Standard | `64 KB` | Update occupancy & food/water/medical flags |
+
+---
+
+## 3. Offline SOS Synchronization Format & Semantics
+
+Android P2P messages (Bluetooth / Wi-Fi Direct / Google Nearby Connections) are relayed locally on Android and uploaded when connectivity returns via `POST /api/offline-alerts/sync`.
+
+### Key Rules
+- **Batch size:** `messages` array requires `1` to `50` items (`messages.*`), max `512 KB` JSON body.
+- **Deduplication (`client_message_id`):** Each message MUST include a unique client-generated ID (UUID/alphanumeric `^[A-Za-z0-9._:-]+$`, max 100 chars). Submitting the same `client_message_id` inside the same batch or across retries returns the **existing** `tracking_code` with `sync_status: "duplicate"` and creates **zero** duplicate `emergency_requests` rows.
+- **Distinct Timestamps:**
+  - `captured_at`: Original ISO-8601 UTC timestamp when the affected person pressed **SEND SOS** offline.
+  - `received_at`: Server receipt timestamp on first ingestion (preserved permanently on duplicate retries).
+  - `synced_at`: Timestamp when this offline batch sync processed the record.
+- **`hop_count`:** Optional integer (`0..50`, default `0`) recording how many P2P hops carried the alert before reaching the internet-connected device.
+- **Mass Assignment Protection:** Client-supplied `status`, `tracking_code`, `received_at`, `synced_at`, or `assigned_volunteer_id` are ignored; new alerts always start at `status = "submitted"` and `request_type = "SOS"`.
+
+### `POST /api/offline-alerts/sync` Request JSON
+```json
+{
+  "messages": [
+    {
+      "client_message_id": "offline-550e8400-0001",
+      "alert_type": "SOS",
+      "message": "Trapped near broken bridge, relayed offline.",
+      "latitude": 12.9810,
+      "longitude": 77.6010,
+      "captured_at": "2026-12-02T08:00:00Z",
+      "hop_count": 3
+    },
+    {
+      "client_message_id": "offline-550e8400-0001",
+      "alert_type": "SOS",
+      "message": "Trapped near broken bridge, relayed offline.",
+      "latitude": 12.9810,
+      "longitude": 77.6010,
+      "captured_at": "2026-12-02T08:00:00Z",
+      "hop_count": 3
+    }
+  ]
+}
+```
+
+### `POST /api/offline-alerts/sync` Response JSON (`200 OK`)
+```json
+{
+  "success": true,
+  "message": "Offline emergency alerts synchronization completed.",
+  "data": {
+    "synced_count": 1,
+    "duplicate_count": 1,
+    "failed_count": 0,
+    "synced_at": "2026-12-02T10:20:00+00:00",
+    "results": [
+      {
+        "client_message_id": "offline-550e8400-0001",
+        "tracking_code": "DMS-SOS-2026-00002",
+        "alert_type": "SOS",
+        "sync_status": "synced",
+        "status": "submitted",
+        "hop_count": 3,
+        "captured_at": "2026-12-02T08:00:00+00:00",
+        "received_at": "2026-12-02T10:20:00+00:00",
+        "synced_at": "2026-12-02T10:20:00+00:00"
+      },
+      {
+        "client_message_id": "offline-550e8400-0001",
+        "tracking_code": "DMS-SOS-2026-00002",
+        "alert_type": "SOS",
+        "sync_status": "duplicate",
+        "status": "submitted",
+        "hop_count": 3,
+        "captured_at": "2026-12-02T08:00:00+00:00",
+        "received_at": "2026-12-02T10:20:00+00:00",
+        "synced_at": "2026-12-02T10:20:00+00:00"
+      }
+    ]
+  },
+  "errors": null
+}
+```
+
+---
+
+## 4. Detailed Request & Response JSON Examples
+
+### 4.1 Public One-Tap SOS (`POST /api/emergency-alerts`)
+**Request JSON:**
+```json
+{
+  "client_message_id": "550e8400-e29b-41d4-a716-446655440000",
+  "alert_type": "SOS",
+  "message": "Need urgent medical evacuation.",
+  "latitude": 12.9715987,
+  "longitude": 77.5945627,
+  "captured_at": "2026-12-02T10:15:30Z"
+}
+```
+*(Optional fields: `alert_type` defaults to `"SOS"`; `message`, `latitude`+`longitude`, `captured_at` may be `null` or omitted.)*
+
+**Response JSON (`201 Created` on first ingest, `200 OK` if `client_message_id` was retried):**
+```json
+{
+  "success": true,
+  "message": "Emergency SOS alert submitted successfully.",
+  "data": {
+    "tracking_code": "DMS-SOS-2026-00001",
+    "client_message_id": "550e8400-e29b-41d4-a716-446655440000",
+    "alert_type": "SOS",
+    "message": "Need urgent medical evacuation.",
+    "status": "submitted",
+    "latitude": 12.9715987,
+    "longitude": 77.5945627,
+    "captured_at": "2026-12-02T10:15:30+00:00",
+    "received_at": "2026-12-02T10:15:32+00:00",
+    "duplicate": false,
+    "nearby_shelters": [
+      {
+        "shelter_id": 1,
+        "shelter_name": "MG Road Relief Camp",
+        "camp_type": "relief_camp",
+        "area": "Central Zone",
+        "address": "MG Road Civic Hall",
+        "latitude": 12.9756,
+        "longitude": 77.6066,
+        "distance_km": 1.38,
+        "available_capacity": 155,
+        "status": "OPEN",
+        "has_food": true,
+        "has_water": true,
+        "has_medical": true
+      }
+    ]
+  },
+  "errors": null
+}
+```
+
+### 4.2 Public Tracking (`GET /api/emergency-alerts/track/{trackingCode}`)
+**Response JSON (`200 OK`):** *(Privacy-safe: omits `requester_phone` and `requester_name`.)*
+```json
+{
+  "success": true,
+  "message": "Emergency alert tracking details retrieved.",
+  "data": {
+    "tracking_code": "DMS-SOS-2026-00001",
+    "alert_type": "SOS",
+    "status": "accepted",
+    "source": "android_sos",
+    "hop_count": 0,
+    "captured_at": "2026-12-02T10:15:30+00:00",
+    "received_at": "2026-12-02T10:15:32+00:00",
+    "synced_at": null,
+    "responder_assigned": true,
+    "assigned_volunteer_code": "VOL-2026-0001",
+    "status_history": [
+      {
+        "from_status": null,
+        "to_status": "submitted",
+        "note": "Public SOS alert submitted.",
+        "changed_at": "2026-12-02T10:15:32+00:00"
+      },
+      {
+        "from_status": "submitted",
+        "to_status": "assigned",
+        "note": "Assigned to volunteer VOL-2026-0001",
+        "changed_at": "2026-12-02T10:17:00+00:00"
+      },
+      {
+        "from_status": "assigned",
+        "to_status": "accepted",
+        "note": "Volunteer accepted assignment.",
+        "changed_at": "2026-12-02T10:18:10+00:00"
+      }
+    ]
+  },
+  "errors": null
+}
+```
+
+### 4.3 Volunteer Register (`POST /api/volunteer/register`)
+**Request JSON:**
+```json
+{
+  "name": "Rohan Kumar",
+  "email": "rohan@example.org",
+  "password": "SecurePass#2026",
+  "password_confirmation": "SecurePass#2026",
+  "phone": "9988776655",
+  "skills": "Search & Rescue, First Aid",
+  "experience_years": 4,
+  "assigned_area": "North Zone",
+  "organization_id": null
+}
+```
+**Response JSON (`201 Created`):**
+```json
+{
+  "success": true,
+  "message": "Volunteer registered successfully.",
+  "data": {
+    "token": "1|xYzAbCdEfGhIjKlMnOpQrStUvWxYz...",
+    "token_type": "Bearer",
+    "volunteer": {
+      "user_id": 12,
+      "volunteer_id": 7,
+      "volunteer_code": "VOL-2026-0007",
+      "name": "Rohan Kumar",
+      "email": "rohan@example.org",
+      "role": "volunteer",
+      "phone": "9988776655",
+      "skills": "Search & Rescue, First Aid",
+      "experience_years": 4,
+      "assigned_area": "North Zone",
+      "is_available": true,
+      "assignment_status": "available",
+      "current_activity": null,
+      "current_latitude": null,
+      "current_longitude": null,
+      "location_shared_at": null,
+      "organization_id": null,
+      "shelter_id": null,
+      "organization": null,
+      "shelter": null
+    }
+  },
+  "errors": null
+}
+```
+
+### 4.4 Volunteer Login (`POST /api/volunteer/login`)
+**Request JSON:** *(Pass `identifier` OR `email` matching email, `VOL-YYYY-NNNN`, or numeric `volunteer_id`.)*
+```json
+{
+  "identifier": "VOL-2026-0007",
+  "password": "SecurePass#2026"
+}
+```
+**Response JSON (`200 OK`):** Same `{ token, token_type, volunteer }` structure as registration.
+
+### 4.5 Forgot & Reset Password (`POST /api/volunteer/forgot-password` & `/reset-password`)
+**Forgot Password Request JSON:**
+```json
+{
+  "identifier": "VOL-2026-0007"
+}
+```
+**Forgot Password Response JSON (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "If a matching volunteer account exists, a 6-digit password reset code has been issued.",
+  "data": {
+    "expires_in_minutes": 15
+  },
+  "errors": null
+}
+```
+*(In `local`/`testing` environments using `log`/`array` mail driver, `data.debug_otp` is included for testing.)*
+
+**Reset Password Request JSON:**
+```json
+{
+  "identifier": "VOL-2026-0007",
+  "otp": "482910",
+  "password": "NewSecurePass#2026",
+  "password_confirmation": "NewSecurePass#2026"
+}
+```
+**Reset Password Response JSON (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Password has been reset successfully. Please log in again.",
+  "data": null,
+  "errors": null
+}
+```
+
+### 4.6 Volunteer Profile, Availability, Location & Logout (`Bearer` Required)
+- **`GET /api/volunteer/profile`** -> `200 OK` with `data` = `volunteer` object above.
+- **`PUT /api/volunteer/profile`** Request: `{ "name": "Rohan K.", "phone": "9988776600", "skills": "Trauma Care", "experience_years": 5, "assigned_area": "Central Zone" }` -> `200 OK` with updated `volunteer` object.
+- **`PATCH /api/volunteer/availability`** Request: `{ "is_available": false, "assignment_status": "offline", "current_activity": "Off duty" }` -> `200 OK` with updated `volunteer` object.
+- **`PATCH /api/volunteer/location`** Request: `{ "latitude": 12.9716, "longitude": 77.5946 }` (or `{ "clear": true }`) -> `200 OK` with updated `current_latitude`, `current_longitude`, `location_shared_at`.
+- **`POST /api/volunteer/logout`** -> `200 OK`: `{ "success": true, "message": "Logged out successfully.", "data": null, "errors": null }`.
+
+### 4.7 Volunteer Assignments, Relief Camps & Reports (`Bearer` Required)
+- **`POST /api/assignments` (Admin/Org)** Request:
+```json
+{
+  "volunteer_id": 7,
+  "assignment_type": "emergency_request",
+  "emergency_request_id": 15,
+  "notes": "Immediate dispatch required"
+}
+```
+*(For relief camp assignment: `"assignment_type": "relief_camp"`, `"shelter_id": 1`, `"emergency_request_id": null`.)*
+
+- **`GET /api/volunteer/assignments` (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Volunteer assignments retrieved.",
+  "data": [
+    {
+      "id": 3,
+      "volunteer_id": 7,
+      "assignment_type": "emergency_request",
+      "status": "assigned",
+      "notes": "Immediate dispatch required",
+      "rejection_reason": null,
+      "assigned_at": "2026-12-02T10:17:00+00:00",
+      "responded_at": null,
+      "completed_at": null,
+      "emergency_request": {
+        "id": 15,
+        "tracking_code": "DMS-SOS-2026-00001",
+        "alert_type": "SOS",
+        "description": "Need urgent medical evacuation.",
+        "status": "assigned",
+        "latitude": 12.9715987,
+        "longitude": 77.5945627
+      },
+      "shelter": null
+    }
+  ],
+  "errors": null
+}
+```
+
+- **`PATCH /api/assignments/{id}/accept`**: Moves assignment to `accepted` and alert to `accepted`.
+- **`PATCH /api/assignments/{id}/reject`**: Request `{ "rejection_reason": "Vehicle breakdown en route" }` -> moves assignment to `rejected`, restores volunteer availability, returns alert to `pending`.
+- **`PATCH /api/assignments/{id}/status`**: Request `{ "status": "in_progress", "note": "Reached site" }` (or `"completed"` / `"cancelled"`).
+- **`GET /api/volunteer/camps` (`200 OK`)**: Returns active relief camp assignments with capacity, occupancy, and `has_food` / `has_water` / `has_medical`.
+- **`POST /api/volunteer/reports`** Request:
+```json
+{
+  "assignment_id": 3,
+  "emergency_request_id": 15,
+  "summary": "Victim safely evacuated to MG Road Relief Camp.",
+  "people_assisted": 2,
+  "resources_used": "Stretcher, First Aid Kit"
+}
+```
+**Response (`201 Created`):** `{ id, volunteer_id, assignment_id, emergency_request_id, shelter_id, summary, people_assisted, resources_used, reported_at }`.
+
+### 4.8 Disaster Events & Nearby Shelters (`/api/v1/*`)
+- **`GET /api/v1/disaster-events?status=active` (`200 OK`)**: Returns array of events (`id, title, slug, type, severity, status, description, location_name, latitude, longitude, radius_km, affected_population, started_at, ended_at, created_at`).
+- **`POST /api/v1/disaster-events` (Admin/Org)** Request: `{ "title": "River Flood 2026", "type": "flood", "severity": "critical", "location_name": "South Basin", "latitude": 12.90, "longitude": 77.50, "radius_km": 15 }`.
+- **`GET /api/v1/shelters/nearby?lat=12.9716&lng=77.5946&radius_km=50` (`200 OK`)**: Returns open shelters sorted by `distance_km` ascending (`shelter_id, shelter_name, camp_type, area, address, latitude, longitude, distance_km, capacity, current_occupancy, available_capacity, status, has_food, has_water, has_medical, organization_id, contact_person, contact_phone`).
+- **`PATCH /api/v1/shelters/{id}/occupancy` (`Bearer`)** Request: `{ "current_occupancy": 85, "has_food": true, "has_water": true, "has_medical": true }`.
+
+---
+
+## 5. Error Responses & HTTP Status Codes
+
+All Android API errors use `{ "success": false, "message": "...", "data": null, "errors": ... }`:
+
+| HTTP Code | Cause | Example Response JSON |
+|---|---|---|
+| `401 Unauthorized` | Invalid login or missing/expired/revoked Sanctum token | `{"success":false,"message":"Unauthenticated.","data":null,"errors":null}` |
+| `403 Forbidden` | Volunteer calls admin endpoint or modifies another volunteer's task | `{"success":false,"message":"You can only respond to your own assignments.","data":null,"errors":null}` |
+| `404 Not Found` | Unknown tracking code, missing ID, or unknown API route | `{"success":false,"message":"Emergency tracking code not found.","data":null,"errors":null}` |
+| `409 Conflict` | Volunteer or SOS already has an active assignment | `{"success":false,"message":"Conflict: either the volunteer or emergency request already has an active assignment.","data":null,"errors":null}` |
+| `413 Payload Too Large` | Request body exceeds `64 KB` (or `512 KB` for offline sync) | `{"success":false,"message":"Request payload too large.","data":null,"errors":{"payload":["Request size exceeds the 64 KB limit."]}}` |
+| `422 Unprocessable Entity` | Validation failure, >50 batch items, over-capacity occupancy, invalid transition | `{"success":false,"message":"The given data was invalid.","data":null,"errors":{"latitude":["The latitude field must be between -90 and 90."]}}` |
+| `429 Too Many Requests` | Rate limiter triggered or rapid identical SOS flood lock (`10s`) | `{"success":false,"message":"Too many requests. Please try again later.","data":null,"errors":null}` |
+
+---
+
+## 6. Retrofit Service Differences vs. Existing React Web `/api/*`
+
+1. **Preserve React Web Routes:** Existing web portal routes (`/api/disaster-events`, `/api/shelters`, `/api/emergency-requests`, `/api/login`) remain untouched returning raw arrays/objects. Android consumes the routes listed in Section 2 returning the `{ success, message, data, errors }` envelope.
+2. **Unified `emergency_requests` Field Mapping:** Android SOS payloads use `tracking_code` (stored in `request_number`), `alert_type` (`"SOS"` stored in `request_type`), and `message` (stored in `description`).
+3. **Volunteer ID Login:** Retrofit Login DTO should send `identifier` (accepting email, `VOL-YYYY-NNNN`, or integer `volunteer_id`) + `password` to `POST /api/volunteer/login`.
+4. **Forgot Password:** Retrofit Forgot Password flow uses the 2-step OTP REST endpoints (`/api/volunteer/forgot-password` + `/api/volunteer/reset-password`) rather than a web browser reset page.

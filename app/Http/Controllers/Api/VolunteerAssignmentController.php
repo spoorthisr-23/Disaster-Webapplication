@@ -1,0 +1,468 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Assignment\RejectAssignmentRequest;
+use App\Http\Requests\Assignment\StoreActivityReportRequest;
+use App\Http\Requests\Assignment\StoreAssignmentRequest;
+use App\Http\Requests\Assignment\UpdateAssignmentStatusRequest;
+use App\Models\EmergencyRequest;
+use App\Models\Shelter;
+use App\Models\Volunteer;
+use App\Models\VolunteerActivityReport;
+use App\Models\VolunteerAssignment;
+use App\Services\EmergencyAlertService;
+use App\Traits\ApiResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class VolunteerAssignmentController extends Controller
+{
+    use ApiResponse;
+
+    private const ACTIVE_STATUSES = ['assigned', 'accepted', 'in_progress'];
+
+    public function __construct(private readonly EmergencyAlertService $alertService)
+    {
+    }
+
+    /**
+     * Admin or Organization assigns a volunteer to an emergency request or relief camp,
+     * rejecting conflicting active emergency assignments.
+     */
+    public function store(StoreAssignmentRequest $request): JsonResponse
+    {
+        $validated = $request->validated();
+        $volunteer = Volunteer::findOrFail((int) $validated['volunteer_id']);
+        $type = $validated['assignment_type'];
+        $user = $request->user();
+
+        if ($type === 'emergency_request') {
+            $requestId = (int) $validated['emergency_request_id'];
+            $alert = EmergencyRequest::findOrFail($requestId);
+
+            $volunteerBusy = VolunteerAssignment::where('volunteer_id', $volunteer->volunteer_id)
+                ->where('assignment_type', 'emergency_request')
+                ->whereIn('status', self::ACTIVE_STATUSES)
+                ->exists();
+
+            $requestBusy = VolunteerAssignment::where('emergency_request_id', $alert->id)
+                ->whereIn('status', self::ACTIVE_STATUSES)
+                ->exists();
+
+            if ($volunteerBusy || $requestBusy) {
+                return $this->errorResponse(
+                    'Conflict: either the volunteer or emergency request already has an active assignment.',
+                    409
+                );
+            }
+
+            $assignment = DB::transaction(function () use ($volunteer, $alert, $user, $validated) {
+                $assignment = VolunteerAssignment::create([
+                    'volunteer_id' => $volunteer->volunteer_id,
+                    'emergency_request_id' => $alert->id,
+                    'shelter_id' => null,
+                    'assigned_by' => $user->id,
+                    'assignment_type' => 'emergency_request',
+                    'status' => 'assigned',
+                    'notes' => $validated['notes'] ?? null,
+                    'assigned_at' => now(),
+                ]);
+
+                $alert->update(['assigned_volunteer_id' => $volunteer->volunteer_id]);
+                if (in_array(strtolower((string) $alert->status), ['submitted', 'pending'], true)) {
+                    $this->alertService->transitionStatus(
+                        $alert,
+                        'assigned',
+                        $user->id,
+                        'Assigned to volunteer ' . ($volunteer->volunteer_code ?? $volunteer->volunteer_id)
+                    );
+                }
+
+                $volunteer->update([
+                    'is_available' => false,
+                    'assignment_status' => 'assigned',
+                    'current_activity' => 'Assigned to ' . $alert->request_number,
+                ]);
+
+                return $assignment->fresh(['volunteer', 'emergencyRequest']);
+            });
+
+            return $this->successResponse($this->formatAssignment($assignment), 'Volunteer assigned to emergency request.', 201);
+        }
+
+        // Relief camp assignment
+        $shelterId = (int) $validated['shelter_id'];
+        Shelter::findOrFail($shelterId);
+
+        $duplicateCamp = VolunteerAssignment::where('volunteer_id', $volunteer->volunteer_id)
+            ->where('shelter_id', $shelterId)
+            ->where('assignment_type', 'relief_camp')
+            ->whereIn('status', self::ACTIVE_STATUSES)
+            ->exists();
+
+        if ($duplicateCamp) {
+            return $this->errorResponse('Volunteer already has an active assignment at this relief camp.', 409);
+        }
+
+        $assignment = DB::transaction(function () use ($volunteer, $shelterId, $user, $validated) {
+            $assignment = VolunteerAssignment::create([
+                'volunteer_id' => $volunteer->volunteer_id,
+                'emergency_request_id' => null,
+                'shelter_id' => $shelterId,
+                'assigned_by' => $user->id,
+                'assignment_type' => 'relief_camp',
+                'status' => 'assigned',
+                'notes' => $validated['notes'] ?? null,
+                'assigned_at' => now(),
+            ]);
+
+            $volunteer->update([
+                'shelter_id' => $shelterId,
+                'assignment_status' => 'assigned',
+            ]);
+
+            return $assignment->fresh(['volunteer', 'shelter']);
+        });
+
+        return $this->successResponse($this->formatAssignment($assignment), 'Volunteer assigned to relief camp.', 201);
+    }
+
+    /**
+     * Retrieve assignments belonging to the authenticated volunteer.
+     */
+    public function myAssignments(Request $request): JsonResponse
+    {
+        $volunteer = $this->requireVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $query = VolunteerAssignment::with(['emergencyRequest', 'shelter'])
+            ->where('volunteer_id', $volunteer->volunteer_id)
+            ->orderByDesc('assigned_at')
+            ->orderByDesc('id');
+
+        if ($request->filled('status')) {
+            $query->where('status', strtolower((string) $request->query('status')));
+        }
+        if ($request->filled('assignment_type')) {
+            $query->where('assignment_type', (string) $request->query('assignment_type'));
+        }
+
+        $items = $query->get()->map(fn ($a) => $this->formatAssignment($a));
+
+        return $this->successResponse($items, 'Volunteer assignments retrieved.');
+    }
+
+    /**
+     * Retrieve relief camps assigned to the authenticated volunteer.
+     */
+    public function myCamps(Request $request): JsonResponse
+    {
+        $volunteer = $this->requireVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $campAssignments = VolunteerAssignment::with('shelter')
+            ->where('volunteer_id', $volunteer->volunteer_id)
+            ->where('assignment_type', 'relief_camp')
+            ->whereIn('status', self::ACTIVE_STATUSES)
+            ->get();
+
+        $camps = $campAssignments->map(function ($assignment) {
+            $s = $assignment->shelter;
+            if (!$s) {
+                return null;
+            }
+
+            return [
+                'assignment_id' => $assignment->id,
+                'assignment_status' => $assignment->status,
+                'shelter_id' => $s->shelter_id,
+                'shelter_name' => $s->shelter_name,
+                'camp_type' => $s->camp_type ?? 'shelter',
+                'area' => $s->area,
+                'address' => $s->address,
+                'latitude' => $s->latitude,
+                'longitude' => $s->longitude,
+                'capacity' => (int) $s->capacity,
+                'current_occupancy' => (int) $s->current_occupancy,
+                'available_capacity' => max(0, (int) $s->capacity - (int) $s->current_occupancy),
+                'status' => $s->status,
+                'has_food' => (bool) ($s->has_food ?? true),
+                'has_water' => (bool) ($s->has_water ?? true),
+                'has_medical' => (bool) ($s->has_medical ?? false),
+            ];
+        })->filter()->values();
+
+        return $this->successResponse($camps, 'Assigned relief camps retrieved.');
+    }
+
+    /**
+     * Authenticated volunteer accepts an assignment.
+     */
+    public function accept(Request $request, int $id): JsonResponse
+    {
+        $volunteer = $this->requireVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $assignment = VolunteerAssignment::find($id);
+        if (!$assignment) {
+            return $this->errorResponse('Assignment not found.', 404);
+        }
+        if ((int) $assignment->volunteer_id !== (int) $volunteer->volunteer_id) {
+            return $this->errorResponse('You can only respond to your own assignments.', 403);
+        }
+        if ($assignment->status !== 'assigned') {
+            return $this->errorResponse("Cannot accept assignment in '{$assignment->status}' state.", 422);
+        }
+
+        $updated = DB::transaction(function () use ($assignment, $volunteer, $request) {
+            $assignment->update([
+                'status' => 'accepted',
+                'responded_at' => now(),
+            ]);
+
+            $volunteer->update([
+                'is_available' => false,
+                'assignment_status' => 'busy',
+            ]);
+
+            if ($assignment->emergency_request_id) {
+                $alert = EmergencyRequest::find($assignment->emergency_request_id);
+                if ($alert) {
+                    $this->alertService->transitionStatus(
+                        $alert,
+                        'accepted',
+                        $request->user()->id,
+                        'Volunteer accepted assignment.'
+                    );
+                }
+            }
+
+            return $assignment->fresh(['emergencyRequest', 'shelter']);
+        });
+
+        return $this->successResponse($this->formatAssignment($updated), 'Assignment accepted.');
+    }
+
+    /**
+     * Authenticated volunteer rejects an assignment with a reason.
+     */
+    public function reject(RejectAssignmentRequest $request, int $id): JsonResponse
+    {
+        $volunteer = $this->requireVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $assignment = VolunteerAssignment::find($id);
+        if (!$assignment) {
+            return $this->errorResponse('Assignment not found.', 404);
+        }
+        if ((int) $assignment->volunteer_id !== (int) $volunteer->volunteer_id) {
+            return $this->errorResponse('You can only respond to your own assignments.', 403);
+        }
+        if (!in_array($assignment->status, ['assigned', 'accepted'], true)) {
+            return $this->errorResponse("Cannot reject assignment in '{$assignment->status}' state.", 422);
+        }
+
+        $reason = (string) $request->input('rejection_reason');
+
+        $updated = DB::transaction(function () use ($assignment, $volunteer, $request, $reason) {
+            $assignment->update([
+                'status' => 'rejected',
+                'rejection_reason' => $reason,
+                'responded_at' => now(),
+            ]);
+
+            $volunteer->update([
+                'is_available' => true,
+                'assignment_status' => 'available',
+                'current_activity' => null,
+            ]);
+
+            if ($assignment->emergency_request_id) {
+                $alert = EmergencyRequest::find($assignment->emergency_request_id);
+                if ($alert) {
+                    $alert->update(['assigned_volunteer_id' => null]);
+                    $this->alertService->transitionStatus(
+                        $alert,
+                        'pending',
+                        $request->user()->id,
+                        "Volunteer rejected assignment: {$reason}"
+                    );
+                }
+            }
+
+            return $assignment->fresh(['emergencyRequest', 'shelter']);
+        });
+
+        return $this->successResponse($this->formatAssignment($updated), 'Assignment rejected.');
+    }
+
+    /**
+     * Update assignment task status (accepted -> in_progress -> completed / cancelled).
+     */
+    public function updateStatus(UpdateAssignmentStatusRequest $request, int $id): JsonResponse
+    {
+        $volunteer = $this->requireVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $assignment = VolunteerAssignment::find($id);
+        if (!$assignment) {
+            return $this->errorResponse('Assignment not found.', 404);
+        }
+        if ((int) $assignment->volunteer_id !== (int) $volunteer->volunteer_id) {
+            return $this->errorResponse('You can only update your own assignments.', 403);
+        }
+
+        $target = strtolower((string) $request->input('status'));
+        $allowedMap = [
+            'assigned' => ['cancelled'],
+            'accepted' => ['in_progress', 'completed', 'cancelled'],
+            'in_progress' => ['completed', 'cancelled'],
+        ];
+
+        $allowed = $allowedMap[$assignment->status] ?? [];
+        if (!in_array($target, $allowed, true)) {
+            return $this->errorResponse("Cannot move assignment from '{$assignment->status}' to '{$target}'.", 422);
+        }
+
+        $updated = DB::transaction(function () use ($assignment, $volunteer, $target, $request) {
+            $assignmentUpdates = ['status' => $target];
+            if ($target === 'completed') {
+                $assignmentUpdates['completed_at'] = now();
+            }
+            $assignment->update($assignmentUpdates);
+
+            if (in_array($target, ['completed', 'cancelled'], true)) {
+                $volunteer->update([
+                    'is_available' => true,
+                    'assignment_status' => 'available',
+                ]);
+            }
+
+            if ($assignment->emergency_request_id) {
+                $alert = EmergencyRequest::find($assignment->emergency_request_id);
+                if ($alert) {
+                    $alertTarget = match ($target) {
+                        'in_progress' => 'in_progress',
+                        'completed' => 'resolved',
+                        'cancelled' => 'pending',
+                    };
+                    if ($target === 'cancelled') {
+                        $alert->update(['assigned_volunteer_id' => null]);
+                    }
+                    $this->alertService->transitionStatus(
+                        $alert,
+                        $alertTarget,
+                        $request->user()->id,
+                        $request->input('note') ?? "Assignment moved to {$target}."
+                    );
+                }
+            }
+
+            return $assignment->fresh(['emergencyRequest', 'shelter']);
+        });
+
+        return $this->successResponse($this->formatAssignment($updated), 'Assignment status updated.');
+    }
+
+    /**
+     * Volunteer submits an activity completion / field report.
+     */
+    public function storeReport(StoreActivityReportRequest $request): JsonResponse
+    {
+        $volunteer = $this->requireVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $validated = $request->validated();
+        if (!empty($validated['assignment_id'])) {
+            $assignment = VolunteerAssignment::find((int) $validated['assignment_id']);
+            if (!$assignment || (int) $assignment->volunteer_id !== (int) $volunteer->volunteer_id) {
+                return $this->errorResponse('You can only submit reports for your own assignments.', 403);
+            }
+        }
+
+        $report = VolunteerActivityReport::create([
+            'volunteer_id' => $volunteer->volunteer_id,
+            'assignment_id' => $validated['assignment_id'] ?? null,
+            'emergency_request_id' => $validated['emergency_request_id'] ?? null,
+            'shelter_id' => $validated['shelter_id'] ?? null,
+            'summary' => $validated['summary'],
+            'people_assisted' => (int) ($validated['people_assisted'] ?? 0),
+            'resources_used' => $validated['resources_used'] ?? null,
+            'reported_at' => now(),
+        ]);
+
+        $volunteer->update(['current_activity' => mb_substr($validated['summary'], 0, 255)]);
+
+        return $this->successResponse([
+            'id' => $report->id,
+            'volunteer_id' => $report->volunteer_id,
+            'assignment_id' => $report->assignment_id,
+            'emergency_request_id' => $report->emergency_request_id,
+            'shelter_id' => $report->shelter_id,
+            'summary' => $report->summary,
+            'people_assisted' => $report->people_assisted,
+            'resources_used' => $report->resources_used,
+            'reported_at' => $report->reported_at?->toIso8601String(),
+        ], 'Volunteer activity report submitted.', 201);
+    }
+
+    private function requireVolunteer(Request $request): Volunteer|JsonResponse
+    {
+        $user = $request->user();
+        if (!$user || (!$user->isVolunteer() && !$user->volunteer)) {
+            return $this->errorResponse('Volunteer access required.', 403);
+        }
+        $volunteer = $user->volunteer;
+        if (!$volunteer) {
+            return $this->errorResponse('Volunteer profile not found.', 404);
+        }
+
+        return $volunteer;
+    }
+
+    private function formatAssignment(VolunteerAssignment $assignment): array
+    {
+        return [
+            'id' => $assignment->id,
+            'volunteer_id' => $assignment->volunteer_id,
+            'assignment_type' => $assignment->assignment_type,
+            'status' => $assignment->status,
+            'notes' => $assignment->notes,
+            'rejection_reason' => $assignment->rejection_reason,
+            'assigned_at' => $assignment->assigned_at?->toIso8601String(),
+            'responded_at' => $assignment->responded_at?->toIso8601String(),
+            'completed_at' => $assignment->completed_at?->toIso8601String(),
+            'emergency_request' => $assignment->emergencyRequest ? [
+                'id' => $assignment->emergencyRequest->id,
+                'tracking_code' => $assignment->emergencyRequest->request_number,
+                'alert_type' => $assignment->emergencyRequest->request_type,
+                'description' => $assignment->emergencyRequest->description,
+                'status' => $assignment->emergencyRequest->status,
+                'latitude' => $assignment->emergencyRequest->latitude,
+                'longitude' => $assignment->emergencyRequest->longitude,
+            ] : null,
+            'shelter' => $assignment->shelter ? [
+                'shelter_id' => $assignment->shelter->shelter_id,
+                'shelter_name' => $assignment->shelter->shelter_name,
+                'camp_type' => $assignment->shelter->camp_type ?? 'shelter',
+                'area' => $assignment->shelter->area,
+                'status' => $assignment->shelter->status,
+            ] : null,
+        ];
+    }
+}

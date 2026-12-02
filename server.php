@@ -19,11 +19,20 @@ if ($uri !== '/' && file_exists($filePath) && !is_dir($filePath)) {
 
 // 2. CORS & Preflight headers for cross-origin or API calls
 header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
 header('Access-Control-Allow-Headers: Origin, Content-Type, Accept, Authorization, X-Requested-With');
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
     http_response_code(200);
+    exit(0);
+}
+
+// 2b. Delegate Android REST API routes directly to standard Laravel routing (public/index.php)
+if (preg_match('#^/api/(emergency-alerts|offline-alerts|volunteer|assignments|v1)(/|$)#', $uri)) {
+    if (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    require $publicDir . '/index.php';
     exit(0);
 }
 

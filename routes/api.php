@@ -106,3 +106,86 @@ Route::get('/relief-requests', [ReliefRequestController::class, 'index']);
 Route::get('/relief-requests/{id}', [ReliefRequestController::class, 'show']);
 Route::post('/relief-requests', [ReliefRequestController::class, 'store']);
 Route::put('/relief-requests/{id}', [ReliefRequestController::class, 'update']);
+
+// ==============================================================================
+// 11. ANDROID VOLUNTEER AUTHENTICATION & SELF-SERVICE
+// ==============================================================================
+Route::prefix('volunteer')->group(function () {
+    Route::post('/register', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'register'])
+        ->middleware(['limit.json:64', 'throttle:volunteer-auth']);
+    Route::post('/login', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'login'])
+        ->middleware(['limit.json:64', 'throttle:volunteer-auth']);
+    Route::post('/forgot-password', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'forgotPassword'])
+        ->middleware(['limit.json:64', 'throttle:volunteer-password-reset']);
+    Route::post('/reset-password', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'resetPassword'])
+        ->middleware(['limit.json:64', 'throttle:volunteer-auth']);
+
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::post('/logout', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'logout']);
+        Route::get('/profile', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'profile']);
+        Route::put('/profile', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'updateProfile'])
+            ->middleware('limit.json:64');
+        Route::patch('/availability', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'updateAvailability'])
+            ->middleware('limit.json:64');
+        Route::patch('/location', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'updateLocation'])
+            ->middleware('limit.json:64');
+        Route::get('/assignments', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'myAssignments']);
+        Route::get('/camps', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'myCamps']);
+        Route::post('/reports', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'storeReport'])
+            ->middleware('limit.json:64');
+    });
+});
+
+// ==============================================================================
+// 12. ANDROID PUBLIC ANONYMOUS SOS & OFFLINE P2P SYNC
+// ==============================================================================
+Route::post('/emergency-alerts', [\App\Http\Controllers\Api\EmergencyAlertController::class, 'store'])
+    ->middleware(['limit.json:64', 'throttle:public-sos']);
+Route::get('/emergency-alerts/track/{trackingCode}', [\App\Http\Controllers\Api\EmergencyAlertController::class, 'track'])
+    ->middleware('throttle:public-read');
+Route::post('/offline-alerts/sync', [\App\Http\Controllers\Api\OfflineAlertSyncController::class, 'sync'])
+    ->middleware(['limit.json:512', 'throttle:offline-sync']);
+
+// ==============================================================================
+// 13. ANDROID DISASTER EVENTS, NEARBY SHELTERS & ASSIGNMENTS (STANDARD ENVELOPE)
+// ==============================================================================
+Route::prefix('assignments')->middleware('auth:sanctum')->group(function () {
+    Route::post('/', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'store'])
+        ->middleware('limit.json:64');
+    Route::patch('/{id}/accept', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'accept']);
+    Route::patch('/{id}/reject', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'reject'])
+        ->middleware('limit.json:64');
+    Route::patch('/{id}/status', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'updateStatus'])
+        ->middleware('limit.json:64');
+});
+
+Route::prefix('v1')->group(function () {
+    Route::get('/disaster-events', [\App\Http\Controllers\Api\V1\DisasterEventV1Controller::class, 'index'])
+        ->middleware('throttle:public-read');
+    Route::get('/disaster-events/{id}', [\App\Http\Controllers\Api\V1\DisasterEventV1Controller::class, 'show'])
+        ->middleware('throttle:public-read');
+
+    Route::get('/shelters/nearby', [\App\Http\Controllers\Api\V1\ShelterV1Controller::class, 'nearby'])
+        ->middleware('throttle:public-read');
+    Route::get('/shelters', [\App\Http\Controllers\Api\V1\ShelterV1Controller::class, 'index'])
+        ->middleware('throttle:public-read');
+    Route::get('/shelters/{id}', [\App\Http\Controllers\Api\V1\ShelterV1Controller::class, 'show'])
+        ->middleware('throttle:public-read');
+
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/emergency-alerts', [\App\Http\Controllers\Api\EmergencyAlertController::class, 'index']);
+        Route::get('/emergency-alerts/{id}', [\App\Http\Controllers\Api\EmergencyAlertController::class, 'show']);
+        Route::patch('/emergency-alerts/{id}/status', [\App\Http\Controllers\Api\EmergencyAlertController::class, 'updateStatus'])
+            ->middleware('limit.json:64');
+
+        Route::post('/disaster-events', [\App\Http\Controllers\Api\V1\DisasterEventV1Controller::class, 'store'])
+            ->middleware('limit.json:64');
+        Route::patch('/disaster-events/{id}', [\App\Http\Controllers\Api\V1\DisasterEventV1Controller::class, 'update'])
+            ->middleware('limit.json:64');
+
+        Route::post('/shelters', [\App\Http\Controllers\Api\V1\ShelterV1Controller::class, 'store'])
+            ->middleware('limit.json:64');
+        Route::patch('/shelters/{id}/occupancy', [\App\Http\Controllers\Api\V1\ShelterV1Controller::class, 'updateOccupancy'])
+            ->middleware('limit.json:64');
+    });
+});

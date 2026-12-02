@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class EmergencyRequest extends Model
 {
@@ -11,18 +13,42 @@ class EmergencyRequest extends Model
 
     protected $fillable = [
         'request_number',
+        'client_message_id',
         'disaster_event_id',
         'request_type',
         'description',
         'location_name',
+        'latitude',
+        'longitude',
         'shelter_id',
         'organization_id',
+        'assigned_volunteer_id',
         'people_affected',
         'priority',
         'status',
+        'source',
+        'hop_count',
+        'captured_at',
+        'received_at',
+        'synced_at',
         'requester_name',
         'requester_phone',
     ];
+
+    protected $casts = [
+        'latitude' => 'float',
+        'longitude' => 'float',
+        'hop_count' => 'integer',
+        'people_affected' => 'integer',
+        'captured_at' => 'datetime',
+        'received_at' => 'datetime',
+        'synced_at' => 'datetime',
+    ];
+
+    public function getTrackingCodeAttribute(): ?string
+    {
+        return $this->request_number;
+    }
 
     public function shelter(): BelongsTo
     {
@@ -37,5 +63,27 @@ class EmergencyRequest extends Model
     public function disasterEvent(): BelongsTo
     {
         return $this->belongsTo(DisasterEvent::class, 'disaster_event_id', 'id');
+    }
+
+    public function assignedVolunteer(): BelongsTo
+    {
+        return $this->belongsTo(Volunteer::class, 'assigned_volunteer_id', 'volunteer_id');
+    }
+
+    public function statusHistories(): HasMany
+    {
+        return $this->hasMany(EmergencyRequestStatusHistory::class, 'emergency_request_id', 'id')
+            ->orderBy('changed_at')
+            ->orderBy('id');
+    }
+
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(VolunteerAssignment::class, 'emergency_request_id', 'id');
+    }
+
+    public function offlineSyncRecord(): HasOne
+    {
+        return $this->hasOne(OfflineSyncRecord::class, 'emergency_request_id', 'id');
     }
 }
