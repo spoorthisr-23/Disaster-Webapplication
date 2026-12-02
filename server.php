@@ -150,7 +150,7 @@ if (strpos($uri, '/api') === 0) {
         return null;
     }
 
-    function authenticateUser(?PDO $pdo): ?array
+    function authenticateUser(?PDO $pdo, bool $allowDemoFallback = true): ?array
     {
         if (!$pdo)
             return null;
@@ -158,9 +158,11 @@ if (strpos($uri, '/api') === 0) {
         if (!$token)
             return null;
 
-        $hashed = hash('sha256', $token);
-        $stmt = $pdo->prepare("SELECT * FROM personal_access_tokens WHERE token = ? OR token = ? LIMIT 1");
-        $stmt->execute([$hashed, $token]);
+        $plainPart = str_contains($token, '|') ? explode('|', $token, 2)[1] : $token;
+        $hashed = hash('sha256', $plainPart);
+        $hashedFull = hash('sha256', $token);
+        $stmt = $pdo->prepare("SELECT * FROM personal_access_tokens WHERE token = ? OR token = ? OR token = ? LIMIT 1");
+        $stmt->execute([$hashed, $hashedFull, $token]);
         $pat = $stmt->fetch();
 
         if ($pat && !empty($pat['tokenable_id'])) {
@@ -178,7 +180,7 @@ if (strpos($uri, '/api') === 0) {
         }
 
         // Demo fallback for Red Cross coordinator or admin if long token is provided
-        if (strlen($token) > 20) {
+        if ($allowDemoFallback && strlen($token) > 20) {
             $stmt = $pdo->query("SELECT id, name, email, role, organization_id FROM users WHERE email = 'coordinator@redcross.org' LIMIT 1");
             $u = $stmt->fetch();
             if ($u) {
@@ -192,6 +194,39 @@ if (strpos($uri, '/api') === 0) {
         }
 
         return null;
+    }
+
+    function resolveScopedOrganizationId(PDO $pdo, array $user): int
+    {
+        $role = strtolower((string) ($user['role'] ?? ''));
+        if ($role === 'admin' && isset($_GET['organization_id']) && $_GET['organization_id'] !== '') {
+            $requestedOrgId = (int) $_GET['organization_id'];
+            $chk = $pdo->prepare("SELECT id FROM organizations WHERE id = ? LIMIT 1");
+            $chk->execute([$requestedOrgId]);
+            if (!$chk->fetch()) {
+                http_response_code(404);
+                echo json_encode(['message' => 'Organization not found.']);
+                exit;
+            }
+            return $requestedOrgId;
+        }
+
+        if (empty($user['organization_id'])) {
+            http_response_code(403);
+            echo json_encode(['message' => 'User is not linked to any active organization.']);
+            exit;
+        }
+
+        $orgId = (int) $user['organization_id'];
+        $chk = $pdo->prepare("SELECT id FROM organizations WHERE id = ? LIMIT 1");
+        $chk->execute([$orgId]);
+        if (!$chk->fetch()) {
+            http_response_code(404);
+            echo json_encode(['message' => 'Organization not found.']);
+            exit;
+        }
+
+        return $orgId;
     }
 
     // =========================================================================
@@ -800,12 +835,212 @@ if (strpos($uri, '/api') === 0) {
         exit;
     }
 
+    // =========================================================================
+    // GET /api/my-shelters & GET /api/my-resources (Scoped to Organization)
+    // =========================================================================
+    if (preg_match('#^/api/my-shelters/?$#', $uri) && $method === 'GET') {
+        $user = authenticateUser($pdo, false);
+        if (!$user) {
+            http_response_code(401);
+            echo json_encode(['message' => 'Unauthenticated.']);
+            exit;
+        }
+        $orgId = resolveScopedOrganizationId($pdo, $user);
+        $stmt = $pdo->prepare("SELECT * FROM shelters WHERE organization_id = ?");
+        $stmt->execute([$orgId]);
+        echo json_encode($stmt->fetchAll());
+        exit;
+    }
+
+    if (preg_match('#^/api/my-resources/?$#', $uri) && $method === 'GET') {
+        $user = authenticateUser($pdo, false);
+        if (!$user) {
+            http_response_code(401);
+            echo json_encode(['message' => 'Unauthenticated.']);
+            exit;
+        }
+        $orgId = resolveScopedOrganizationId($pdo, $user);
+        $stmt = $pdo->prepare("SELECT * FROM resources WHERE organization_id = ?");
+        $stmt->execute([$orgId]);
+        echo json_encode($stmt->fetchAll());
+        exit;
+    }
+
 
     // =========================================================================
     // Standard Entity Endpoints
     // =========================================================================
     if ($uri === '/api/disaster-events') {
         echo json_encode($pdo->query("SELECT * FROM disaster_events ORDER BY id DESC")->fetchAll());
+        exit;
+    }
+    if (preg_match('#^/api/emergency-requests/(\d+)/?$#', $uri, $matches) && $method === 'PUT') {
+        $reqId = (int) $matches[1];
+        $errors = [];
+
+        if (array_key_exists('request_type', $input) && trim((string) $input['request_type']) === '') {
+            $errors['request_type'] = ['The request_type field must not be empty.'];
+        }
+        if (array_key_exists('location_name', $input) && trim((string) $input['location_name']) === '') {
+            $errors['location_name'] = ['The location_name field must not be empty.'];
+        }
+        if (array_key_exists('requester_name', $input) && trim((string) $input['requester_name']) === '') {
+            $errors['requester_name'] = ['The requester_name field must not be empty.'];
+        }
+        if (array_key_exists('people_affected', $input) && ((int) $input['people_affected'] < 1)) {
+            $errors['people_affected'] = ['The people_affected field must be at least 1.'];
+        }
+        if (array_key_exists('priority', $input) && !in_array($input['priority'], ['low', 'medium', 'high', 'critical'], true)) {
+            $errors['priority'] = ['The selected priority is invalid.'];
+        }
+        if (array_key_exists('status', $input) && !in_array($input['status'], ['pending', 'approved', 'rejected', 'fulfilled'], true)) {
+            $errors['status'] = ['The selected status is invalid.'];
+        }
+        if (array_key_exists('shelter_id', $input) && $input['shelter_id'] !== null && $input['shelter_id'] !== '') {
+            $sChk = $pdo->prepare("SELECT shelter_id FROM shelters WHERE shelter_id = ? LIMIT 1");
+            $sChk->execute([(int) $input['shelter_id']]);
+            if (!$sChk->fetch()) {
+                $errors['shelter_id'] = ['The selected shelter_id is invalid.'];
+            }
+        }
+
+        if (!empty($errors)) {
+            http_response_code(422);
+            echo json_encode(['message' => 'The given data was invalid.', 'errors' => $errors]);
+            exit;
+        }
+
+        try {
+            $pdo->beginTransaction();
+            $sel = $pdo->prepare("SELECT * FROM emergency_requests WHERE id = ? LIMIT 1 FOR UPDATE");
+            $sel->execute([$reqId]);
+            $existing = $sel->fetch();
+
+            if (!$existing) {
+                $pdo->rollBack();
+                http_response_code(404);
+                echo json_encode(['message' => 'Emergency request not found.']);
+                exit;
+            }
+
+            $fieldsToUpdate = [];
+            $params = [];
+            $allowedCols = ['request_type', 'description', 'location_name', 'shelter_id', 'people_affected', 'priority', 'status', 'requester_name', 'requester_phone'];
+
+            $newShelterId = array_key_exists('shelter_id', $input)
+                ? ($input['shelter_id'] === null || $input['shelter_id'] === '' ? null : (int) $input['shelter_id'])
+                : ($existing['shelter_id'] !== null ? (int) $existing['shelter_id'] : null);
+
+            if (isset($input['status'])) {
+                $currentStatus = (string) $existing['status'];
+                $newStatus = (string) $input['status'];
+                $allowedTransitions = [
+                    'pending' => ['approved', 'rejected'],
+                    'approved' => ['fulfilled'],
+                    'rejected' => [],
+                    'fulfilled' => [],
+                ];
+
+                if ($newStatus !== $currentStatus && !in_array($newStatus, $allowedTransitions[$currentStatus] ?? [], true)) {
+                    $pdo->rollBack();
+                    http_response_code(422);
+                    echo json_encode([
+                        'message' => "This status transition from '{$currentStatus}' to '{$newStatus}' is not allowed.",
+                        'errors' => ['status' => ["This status transition from '{$currentStatus}' to '{$newStatus}' is not allowed."]],
+                    ]);
+                    exit;
+                }
+
+                $peopleAffected = isset($input['people_affected'])
+                    ? (int) $input['people_affected']
+                    : (int) $existing['people_affected'];
+                $effectiveType = (string) ($input['request_type'] ?? $existing['request_type']);
+                $effectiveLoc = (string) ($input['location_name'] ?? $existing['location_name']);
+
+                if ($newStatus === 'rejected' && !empty($existing['shelter_id'])) {
+                    $sSel = $pdo->prepare("SELECT * FROM shelters WHERE shelter_id = ? LIMIT 1 FOR UPDATE");
+                    $sSel->execute([(int) $existing['shelter_id']]);
+                    $shelter = $sSel->fetch();
+                    if ($shelter) {
+                        $nextOcc = max(0, (int) $shelter['current_occupancy'] - $peopleAffected);
+                        $nextShelterStatus = ($shelter['status'] === 'FULL' && $nextOcc < (int) $shelter['capacity']) ? 'OPEN' : $shelter['status'];
+                        $sUpd = $pdo->prepare("UPDATE shelters SET current_occupancy = ?, status = ? WHERE shelter_id = ?");
+                        $sUpd->execute([$nextOcc, $nextShelterStatus, (int) $shelter['shelter_id']]);
+                    }
+                    $newShelterId = null;
+                    $input['shelter_id'] = null;
+                }
+
+                if (($newStatus === 'approved' || $newStatus === 'fulfilled') && stripos($effectiveType, 'shelter') !== false && empty($existing['shelter_id'])) {
+                    $targetShelter = null;
+                    if (!empty($newShelterId)) {
+                        $sSel = $pdo->prepare("SELECT * FROM shelters WHERE shelter_id = ? LIMIT 1 FOR UPDATE");
+                        $sSel->execute([$newShelterId]);
+                        $targetShelter = $sSel->fetch() ?: null;
+                    } elseif ($effectiveLoc !== '') {
+                        $sSel = $pdo->prepare("SELECT * FROM shelters WHERE status = 'OPEN' AND area LIKE ? ORDER BY (capacity - current_occupancy) DESC LIMIT 1 FOR UPDATE");
+                        $sSel->execute(['%' . $effectiveLoc . '%']);
+                        $targetShelter = $sSel->fetch() ?: null;
+                    }
+
+                    if ($targetShelter) {
+                        $available = (int) $targetShelter['capacity'] - (int) $targetShelter['current_occupancy'];
+                        if ($peopleAffected > $available) {
+                            $pdo->rollBack();
+                            $msg = "Shelter '{$targetShelter['shelter_name']}' in {$targetShelter['area']} has only {$available} spots available, cannot allocate {$peopleAffected} people.";
+                            http_response_code(422);
+                            echo json_encode(['message' => $msg, 'errors' => ['status' => [$msg]]]);
+                            exit;
+                        }
+                        $nextOcc = (int) $targetShelter['current_occupancy'] + $peopleAffected;
+                        $nextShelterStatus = $nextOcc >= (int) $targetShelter['capacity'] ? 'FULL' : $targetShelter['status'];
+                        $sUpd = $pdo->prepare("UPDATE shelters SET current_occupancy = ?, status = ? WHERE shelter_id = ?");
+                        $sUpd->execute([$nextOcc, $nextShelterStatus, (int) $targetShelter['shelter_id']]);
+                        $input['shelter_id'] = (int) $targetShelter['shelter_id'];
+                    }
+                }
+            }
+
+            foreach ($allowedCols as $col) {
+                if (array_key_exists($col, $input)) {
+                    $fieldsToUpdate[] = "`{$col}` = ?";
+                    $params[] = $col === 'shelter_id'
+                        ? ($input[$col] === null || $input[$col] === '' ? null : (int) $input[$col])
+                        : ($col === 'people_affected' ? (int) $input[$col] : $input[$col]);
+                }
+            }
+
+            if (!empty($fieldsToUpdate)) {
+                $fieldsToUpdate[] = "`updated_at` = NOW()";
+                $params[] = $reqId;
+                $upd = $pdo->prepare("UPDATE emergency_requests SET " . implode(', ', $fieldsToUpdate) . " WHERE id = ?");
+                $upd->execute($params);
+            }
+
+            $freshStmt = $pdo->prepare("SELECT * FROM emergency_requests WHERE id = ? LIMIT 1");
+            $freshStmt->execute([$reqId]);
+            $updatedReq = $freshStmt->fetch();
+
+            if ($updatedReq && !empty($updatedReq['shelter_id'])) {
+                $shStmt = $pdo->prepare("SELECT * FROM shelters WHERE shelter_id = ? LIMIT 1");
+                $shStmt->execute([(int) $updatedReq['shelter_id']]);
+                $updatedReq['shelter'] = $shStmt->fetch() ?: null;
+            } elseif ($updatedReq) {
+                $updatedReq['shelter'] = null;
+            }
+
+            $pdo->commit();
+            echo json_encode([
+                'message' => 'Emergency request updated successfully.',
+                'data' => $updatedReq,
+            ]);
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            http_response_code(500);
+            echo json_encode(['message' => 'Failed to update emergency request.', 'error' => $e->getMessage()]);
+        }
         exit;
     }
     if ($uri === '/api/emergency-requests' && $method === 'POST') {
