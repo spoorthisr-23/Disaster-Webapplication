@@ -1,0 +1,383 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Volunteer\UpdateVolunteerAvailabilityRequest;
+use App\Http\Requests\Volunteer\UpdateVolunteerLocationRequest;
+use App\Http\Requests\Volunteer\UpdateVolunteerProfileRequest;
+use App\Http\Requests\Volunteer\VolunteerForgotPasswordRequest;
+use App\Http\Requests\Volunteer\VolunteerLoginRequest;
+use App\Http\Requests\Volunteer\VolunteerRegisterRequest;
+use App\Http\Requests\Volunteer\VolunteerResetPasswordRequest;
+use App\Models\User;
+use App\Models\Volunteer;
+use App\Traits\ApiResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+
+class VolunteerAuthController extends Controller
+{
+    use ApiResponse;
+
+    /**
+     * Register a new volunteer user + linked volunteer profile and issue a Sanctum token.
+     */
+    public function register(VolunteerRegisterRequest $request): JsonResponse
+    {
+        $validated = $request->validated();
+
+        [$user, $volunteer] = DB::transaction(function () use ($validated) {
+            $user = User::create([
+                'name' => $validated['name'],
+                'email' => strtolower($validated['email']),
+                'password' => $validated['password'],
+                'role' => 'volunteer',
+                'organization_id' => $validated['organization_id'] ?? null,
+            ]);
+
+            $volunteer = Volunteer::create([
+                'user_id' => $user->id,
+                'name' => $validated['name'],
+                'phone' => $validated['phone'],
+                'skills' => $validated['skills'] ?? 'General Relief',
+                'experience_years' => (int) ($validated['experience_years'] ?? 0),
+                'assigned_area' => $validated['assigned_area'] ?? null,
+                'organization_id' => $validated['organization_id'] ?? null,
+                'is_available' => true,
+                'assignment_status' => 'available',
+                'created_at' => now(),
+            ]);
+
+            $volunteerCode = sprintf('VOL-%s-%04d', now()->format('Y'), $volunteer->volunteer_id);
+            $volunteer->update(['volunteer_code' => $volunteerCode]);
+            $user->update(['volunteer_id' => $volunteer->volunteer_id]);
+
+            return [$user->fresh(), $volunteer->fresh(['organization', 'shelter'])];
+        });
+
+        $token = $user->createToken('volunteer-android')->plainTextToken;
+
+        return $this->successResponse([
+            'token' => $token,
+            'token_type' => 'Bearer',
+            'volunteer' => $this->formatVolunteerPayload($user, $volunteer),
+        ], 'Volunteer registered successfully.', 201);
+    }
+
+    /**
+     * Authenticate a volunteer by email, volunteer_code (e.g. VOL-2026-0001), or numeric volunteer_id.
+     */
+    public function login(VolunteerLoginRequest $request): JsonResponse
+    {
+        $identifier = trim((string) ($request->input('identifier') ?? $request->input('email')));
+        $user = $this->findVolunteerAccountByIdentifier($identifier);
+
+        if (!$user || !Hash::check((string) $request->input('password'), $user->password)) {
+            return $this->errorResponse('Invalid email/Volunteer ID or password.', 401);
+        }
+
+        if (!$user->isVolunteer() && !$user->volunteer) {
+            return $this->errorResponse('This account is not registered as a volunteer.', 403);
+        }
+
+        $volunteer = $user->volunteer;
+        if (!$volunteer) {
+            return $this->errorResponse('Volunteer profile not found for this account.', 404);
+        }
+
+        $token = $user->createToken('volunteer-android')->plainTextToken;
+
+        return $this->successResponse([
+            'token' => $token,
+            'token_type' => 'Bearer',
+            'volunteer' => $this->formatVolunteerPayload($user, $volunteer),
+        ], 'Login successful.');
+    }
+
+    /**
+     * Generate a 6-digit password reset OTP backed by password_reset_tokens.
+     */
+    public function forgotPassword(VolunteerForgotPasswordRequest $request): JsonResponse
+    {
+        $identifier = trim((string) ($request->input('identifier') ?? $request->input('email')));
+        $user = $this->findVolunteerAccountByIdentifier($identifier);
+        $debugOtp = null;
+
+        if ($user && ($user->isVolunteer() || $user->volunteer)) {
+            $otp = (string) random_int(100000, 999999);
+
+            DB::table('password_reset_tokens')->updateOrInsert(
+                ['email' => $user->email],
+                [
+                    'token' => Hash::make($otp),
+                    'created_at' => now(),
+                ]
+            );
+
+            try {
+                Mail::raw(
+                    "Your Disaster Management volunteer password reset code is: {$otp}. It expires in 15 minutes.",
+                    function ($message) use ($user) {
+                        $message->to($user->email)
+                            ->subject('Volunteer Password Reset Code');
+                    }
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Volunteer password reset mail dispatch failed.', [
+                    'user_id' => $user->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            if (app()->environment(['local', 'testing']) && in_array(config('mail.default'), ['log', 'array'], true)) {
+                $debugOtp = $otp;
+            }
+        }
+
+        $payload = ['expires_in_minutes' => 15];
+        if ($debugOtp !== null) {
+            $payload['debug_otp'] = $debugOtp;
+        }
+
+        return $this->successResponse(
+            $payload,
+            'If a matching volunteer account exists, a 6-digit password reset code has been issued.'
+        );
+    }
+
+    /**
+     * Verify a 6-digit reset OTP and update the volunteer password.
+     */
+    public function resetPassword(VolunteerResetPasswordRequest $request): JsonResponse
+    {
+        $identifier = trim((string) ($request->input('identifier') ?? $request->input('email')));
+        $user = $this->findVolunteerAccountByIdentifier($identifier);
+
+        if (!$user) {
+            return $this->errorResponse('Invalid or expired password reset code.', 422, [
+                'otp' => ['Invalid or expired password reset code.'],
+            ]);
+        }
+
+        $record = DB::table('password_reset_tokens')->where('email', $user->email)->first();
+        if (!$record || !Hash::check((string) $request->input('otp'), (string) $record->token)) {
+            return $this->errorResponse('Invalid or expired password reset code.', 422, [
+                'otp' => ['Invalid or expired password reset code.'],
+            ]);
+        }
+
+        $createdAt = $record->created_at ? Carbon::parse($record->created_at) : null;
+        if (!$createdAt || $createdAt->lt(now()->subMinutes(15))) {
+            DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+
+            return $this->errorResponse('Password reset code has expired.', 422, [
+                'otp' => ['Password reset code has expired.'],
+            ]);
+        }
+
+        DB::transaction(function () use ($user, $request) {
+            $user->update(['password' => $request->input('password')]);
+            DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+            $user->tokens()->delete();
+        });
+
+        return $this->successResponse(null, 'Password has been reset successfully. Please log in again.');
+    }
+
+    /**
+     * Revoke the current Sanctum token for the authenticated volunteer.
+     */
+    public function logout(Request $request): JsonResponse
+    {
+        $request->user()?->currentAccessToken()?->delete();
+
+        return $this->successResponse(null, 'Logged out successfully.');
+    }
+
+    /**
+     * Return the authenticated volunteer's profile.
+     */
+    public function profile(Request $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        return $this->successResponse(
+            $this->formatVolunteerPayload($request->user(), $volunteer->load(['organization', 'shelter'])),
+            'Volunteer profile retrieved.'
+        );
+    }
+
+    /**
+     * Update volunteer contact details, skills, experience, or preferred area.
+     */
+    public function updateProfile(UpdateVolunteerProfileRequest $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $validated = $request->validated();
+
+        DB::transaction(function () use ($request, $volunteer, $validated) {
+            if (array_key_exists('name', $validated)) {
+                $request->user()->update(['name' => $validated['name']]);
+            }
+
+            $volunteerUpdates = array_intersect_key($validated, array_flip([
+                'name',
+                'phone',
+                'skills',
+                'experience_years',
+                'assigned_area',
+            ]));
+
+            if ($volunteerUpdates !== []) {
+                $volunteer->update($volunteerUpdates);
+            }
+        });
+
+        return $this->successResponse(
+            $this->formatVolunteerPayload($request->user()->fresh(), $volunteer->fresh(['organization', 'shelter'])),
+            'Volunteer profile updated.'
+        );
+    }
+
+    /**
+     * Update volunteer availability status.
+     */
+    public function updateAvailability(UpdateVolunteerAvailabilityRequest $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $validated = $request->validated();
+        $isAvailable = (bool) $validated['is_available'];
+        $status = $validated['assignment_status'] ?? ($isAvailable ? 'available' : 'offline');
+
+        $volunteer->update([
+            'is_available' => $isAvailable,
+            'assignment_status' => $status,
+            'current_activity' => $validated['current_activity'] ?? $volunteer->current_activity,
+        ]);
+
+        return $this->successResponse(
+            $this->formatVolunteerPayload($request->user(), $volunteer->fresh(['organization', 'shelter'])),
+            'Volunteer availability updated.'
+        );
+    }
+
+    /**
+     * Voluntarily share or clear the authenticated volunteer's GPS coordinates.
+     */
+    public function updateLocation(UpdateVolunteerLocationRequest $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        if ($request->boolean('clear')) {
+            $volunteer->update([
+                'current_latitude' => null,
+                'current_longitude' => null,
+                'location_shared_at' => null,
+            ]);
+
+            return $this->successResponse(
+                $this->formatVolunteerPayload($request->user(), $volunteer->fresh(['organization', 'shelter'])),
+                'Volunteer location cleared.'
+            );
+        }
+
+        $volunteer->update([
+            'current_latitude' => $request->input('latitude'),
+            'current_longitude' => $request->input('longitude'),
+            'location_shared_at' => now(),
+        ]);
+
+        return $this->successResponse(
+            $this->formatVolunteerPayload($request->user(), $volunteer->fresh(['organization', 'shelter'])),
+            'Volunteer location updated.'
+        );
+    }
+
+    private function findVolunteerAccountByIdentifier(string $identifier): ?User
+    {
+        if ($identifier === '') {
+            return null;
+        }
+
+        if (str_contains($identifier, '@')) {
+            return User::with('volunteer.organization', 'volunteer.shelter')
+                ->whereRaw('LOWER(email) = ?', [strtolower($identifier)])
+                ->first();
+        }
+
+        $volunteer = Volunteer::with('user')
+            ->whereRaw('UPPER(volunteer_code) = ?', [strtoupper($identifier)])
+            ->when(ctype_digit($identifier), fn ($q) => $q->orWhere('volunteer_id', (int) $identifier))
+            ->first();
+
+        return $volunteer?->user?->load('volunteer.organization', 'volunteer.shelter');
+    }
+
+    private function requireAuthenticatedVolunteer(Request $request): Volunteer|JsonResponse
+    {
+        $user = $request->user();
+        if (!$user || (!$user->isVolunteer() && !$user->volunteer)) {
+            return $this->errorResponse('Volunteer access required.', 403);
+        }
+
+        $volunteer = $user->volunteer;
+        if (!$volunteer) {
+            return $this->errorResponse('Volunteer profile not found.', 404);
+        }
+
+        return $volunteer;
+    }
+
+    private function formatVolunteerPayload(User $user, Volunteer $volunteer): array
+    {
+        return [
+            'user_id' => $user->id,
+            'volunteer_id' => $volunteer->volunteer_id,
+            'volunteer_code' => $volunteer->volunteer_code,
+            'name' => $volunteer->name,
+            'email' => $user->email,
+            'role' => $user->role,
+            'phone' => $volunteer->phone,
+            'skills' => $volunteer->skills,
+            'experience_years' => (int) ($volunteer->experience_years ?? 0),
+            'assigned_area' => $volunteer->assigned_area,
+            'is_available' => (bool) $volunteer->is_available,
+            'assignment_status' => $volunteer->assignment_status,
+            'current_activity' => $volunteer->current_activity,
+            'current_latitude' => $volunteer->current_latitude,
+            'current_longitude' => $volunteer->current_longitude,
+            'location_shared_at' => $volunteer->location_shared_at?->toIso8601String(),
+            'organization_id' => $volunteer->organization_id,
+            'shelter_id' => $volunteer->shelter_id,
+            'organization' => $volunteer->organization ? [
+                'id' => $volunteer->organization->id,
+                'name' => $volunteer->organization->name,
+            ] : null,
+            'shelter' => $volunteer->shelter ? [
+                'shelter_id' => $volunteer->shelter->shelter_id,
+                'shelter_name' => $volunteer->shelter->shelter_name,
+                'area' => $volunteer->shelter->area,
+            ] : null,
+        ];
+    }
+}

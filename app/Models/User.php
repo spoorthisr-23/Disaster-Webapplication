@@ -5,6 +5,7 @@ namespace App\Models;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -20,6 +21,7 @@ class User extends Authenticatable
         'password',
         'role',
         'organization_id',
+        'volunteer_id',
     ];
 
     protected $hidden = [
@@ -56,5 +58,18 @@ class User extends Authenticatable
     public function isOrganization(): bool
     {
         return $this->role === 'organization';
+    }
+
+    public function isVolunteer(): bool
+    {
+        return $this->role === 'volunteer';
+    }
+
+    /**
+     * Linked volunteer profile for volunteer-role accounts.
+     */
+    public function volunteer(): HasOne
+    {
+        return $this->hasOne(Volunteer::class, 'user_id', 'id');
     }
 }

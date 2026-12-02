@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,6 +22,31 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        RateLimiter::for('public-sos', function (Request $request) {
+            return [
+                Limit::perMinute(10)->by('sos-min:' . $request->ip()),
+                Limit::perHour(60)->by('sos-hour:' . $request->ip()),
+            ];
+        });
+
+        RateLimiter::for('offline-sync', function (Request $request) {
+            return Limit::perMinute(20)->by('sync:' . $request->ip());
+        });
+
+        RateLimiter::for('public-read', function (Request $request) {
+            return Limit::perMinute(60)->by('read:' . $request->ip());
+        });
+
+        RateLimiter::for('volunteer-auth', function (Request $request) {
+            $identifier = strtolower((string) ($request->input('identifier') ?? $request->input('email') ?? ''));
+
+            return Limit::perMinute(5)->by('vol-auth:' . $request->ip() . '|' . $identifier);
+        });
+
+        RateLimiter::for('volunteer-password-reset', function (Request $request) {
+            $identifier = strtolower((string) ($request->input('identifier') ?? $request->input('email') ?? ''));
+
+            return Limit::perMinutes(10, 3)->by('vol-reset:' . $request->ip() . '|' . $identifier);
+        });
     }
 }
