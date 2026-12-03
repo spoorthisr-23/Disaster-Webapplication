@@ -91,4 +91,32 @@ export const api = {
   // 10. Auth Operations
   logout: () => request('/logout', { method: 'POST' }),
   getMe: () => request('/me'),
+
+  // 11. Admin Command Center Operations
+  adminOverview: () => request('/admin/overview'),
+  adminOrganizations: (params = '') => request(`/admin/organizations${params}`),
+  adminOrganizationDetail: (id) => request(`/admin/organizations/${id}`),
+  adminUpdateOrganizationStatus: (id, status) =>
+    request(`/admin/organizations/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  adminUsers: (params = '') => request(`/admin/users${params}`),
+  adminUpdateUserStatus: (id, is_active) =>
+    request(`/admin/users/${id}/status`, { method: 'PATCH', body: JSON.stringify({ is_active }) }),
+  adminUpdateUserRole: (id, payload) =>
+    request(`/admin/users/${id}/role`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  adminDisasters: (params = '') => request(`/admin/disasters${params}`),
+  adminCreateDisaster: (data) =>
+    request('/admin/disasters', { method: 'POST', body: JSON.stringify(data) }),
+  adminUpdateDisaster: (id, data) =>
+    request(`/admin/disasters/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  adminSosRequests: (params = '') => request(`/admin/sos-requests${params}`),
+  adminSosDetail: (id) => request(`/admin/sos-requests/${id}`),
+  adminUpdateSosRequest: (id, data) =>
+    request(`/admin/sos-requests/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  adminRescueCoordination: () => request('/admin/rescue-coordination'),
+  adminAssignRescueVolunteer: (data) =>
+    request('/admin/rescue-coordination/assign', { method: 'POST', body: JSON.stringify(data) }),
+  adminCamps: (params = '') => request(`/admin/camps${params}`),
+  adminResources: (params = '') => request(`/admin/resources${params}`),
+  adminReports: () => request('/admin/reports'),
+  adminActivityLogs: (params = '') => request(`/admin/activity-logs${params}`),
 };

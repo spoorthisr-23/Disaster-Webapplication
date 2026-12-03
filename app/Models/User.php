@@ -20,7 +20,9 @@ class User extends Authenticatable
         'email',
         'password',
         'role',
+        'is_active',
         'organization_id',
+        'shelter_id',
         'volunteer_id',
     ];
 
@@ -39,6 +41,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'is_active' => 'boolean',
         ];
     }
 
@@ -50,6 +53,11 @@ class User extends Authenticatable
         return $this->belongsTo(Organization::class, 'organization_id', 'id');
     }
 
+    public function shelter(): BelongsTo
+    {
+        return $this->belongsTo(Shelter::class, 'shelter_id', 'shelter_id');
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === 'admin';
@@ -58,6 +66,11 @@ class User extends Authenticatable
     public function isOrganization(): bool
     {
         return $this->role === 'organization';
+    }
+
+    public function isCampAdmin(): bool
+    {
+        return in_array($this->role, ['camp_head', 'camp_admin'], true);
     }
 
     public function isVolunteer(): bool

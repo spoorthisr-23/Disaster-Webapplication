@@ -28,6 +28,12 @@ class AuthController extends Controller
             ], 401);
         }
 
+        if ($user->is_active === false) {
+            return response()->json([
+                'message' => 'This account has been deactivated. Contact an administrator.',
+            ], 403);
+        }
+
         // Web portal allows admins and organizations
         $token = $user->createToken('auth-session-token')->plainTextToken;
 

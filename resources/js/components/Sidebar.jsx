@@ -17,6 +17,9 @@ import {
   ChevronDown,
   Activity,
   MapPin,
+  Users,
+  BarChart3,
+  LifeBuoy,
 } from 'lucide-react';
 
 export function Sidebar({
@@ -29,9 +32,24 @@ export function Sidebar({
   setIsMobileOpen,
   orgActiveSection = 'overview',
   setOrgActiveSection,
+  adminSection = 'overview',
+  setAdminSection,
 }) {
   const isAdmin = user?.role === 'admin';
   const isOrg = user?.role === 'organization';
+
+  const adminNavItems = [
+    { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
+    { id: 'organizations', label: 'Organization Management', icon: Building2 },
+    { id: 'users', label: 'User Management', icon: Users },
+    { id: 'disasters', label: 'Disaster Management', icon: ShieldAlert },
+    { id: 'sos', label: 'SOS Management', icon: AlertOctagon },
+    { id: 'rescue', label: 'Rescue Coordination', icon: LifeBuoy },
+    { id: 'camps', label: 'Relief Camp Monitoring', icon: Home },
+    { id: 'resources', label: 'Resource Monitoring', icon: Package },
+    { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
+    { id: 'logs', label: 'Activity Logs', icon: Activity },
+  ];
 
   // State to expand/collapse nested sub-attributes under Organization Command Hub
   const [isOrgExpanded, setIsOrgExpanded] = useState(true);
@@ -165,7 +183,49 @@ export function Sidebar({
 
         {/* Navigation Items */}
         <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-          {navGroups.map((group, gIdx) => (
+          {isAdmin ? (
+            <div className="space-y-1">
+              <div className="px-3 pb-1.5 text-[10px] font-bold text-[#8896AB] tracking-wider uppercase">
+                ADMIN COMMAND CENTER
+              </div>
+              {adminNavItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === 'admin' && adminSection === item.id;
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('admin');
+                      if (setAdminSection) setAdminSection(item.id);
+                      if (isMobileOpen && setIsMobileOpen) setIsMobileOpen(false);
+                    }}
+                    title={item.label}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                      isActive
+                        ? 'bg-blue-600 text-white font-semibold shadow-xs'
+                        : 'text-[#5B6475] hover:text-[#172033] hover:bg-slate-100'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#5B6475]'}`} />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Logout"
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer mt-2"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span className="truncate">Logout</span>
+              </button>
+            </div>
+          ) : (
+            navGroups.map((group, gIdx) => (
             <div key={gIdx} className="space-y-1">
               <div className="px-3 pb-1.5 text-[10px] font-bold text-[#8896AB] tracking-wider uppercase">
                 {group.title}
@@ -289,7 +349,8 @@ export function Sidebar({
                 );
               })}
             </div>
-          ))}
+          ))
+          )}
         </div>
 
         {/* Sidebar Footer: User Card + Live DB Status */}
