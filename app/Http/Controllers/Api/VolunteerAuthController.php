@@ -82,6 +82,10 @@ class VolunteerAuthController extends Controller
             return $this->errorResponse('Invalid email/Volunteer ID or password.', 401);
         }
 
+        if ($user->is_active === false) {
+            return $this->errorResponse('This volunteer account has been deactivated. Contact an administrator.', 403);
+        }
+
         if (!$user->isVolunteer() && !$user->volunteer) {
             return $this->errorResponse('This account is not registered as a volunteer.', 403);
         }

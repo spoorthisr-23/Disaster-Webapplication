@@ -27,8 +27,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
     exit(0);
 }
 
-// 2b. Delegate Android REST API routes directly to standard Laravel routing (public/index.php)
-if (preg_match('#^/api/(emergency-alerts|offline-alerts|volunteer|assignments|v1)(/|$)#', $uri)) {
+// 2b. Delegate Android & Admin REST API routes directly to standard Laravel routing (public/index.php)
+if (preg_match('#^/api/(emergency-alerts|offline-alerts|volunteer|assignments|v1|admin)(/|$)#', $uri)) {
     if (ob_get_level() > 0) {
         ob_end_clean();
     }
@@ -268,6 +268,12 @@ if (strpos($uri, '/api') === 0) {
         if (!$userRow || !$passwordValid) {
             http_response_code(401);
             echo json_encode(['message' => 'Invalid email or password.']);
+            exit;
+        }
+
+        if (isset($userRow['is_active']) && (int) $userRow['is_active'] === 0) {
+            http_response_code(403);
+            echo json_encode(['message' => 'This account has been deactivated. Contact an administrator.']);
             exit;
         }
 

@@ -14,11 +14,26 @@ export function TopHeader({
   onLogout,
   onOpenLogin,
   onOpenMobileSidebar,
+  adminSection = 'overview',
 }) {
   const isAdmin = user?.role === 'admin';
   const isOrg = user?.role === 'organization';
 
+  const adminLabels = {
+    overview: 'Admin Dashboard Overview',
+    organizations: 'Organization Management',
+    users: 'User Management',
+    disasters: 'Disaster Management',
+    sos: 'SOS Management',
+    rescue: 'Rescue Coordination',
+    camps: 'Relief Camp Monitoring',
+    resources: 'Resource Monitoring',
+    reports: 'Reports & Analytics',
+    logs: 'Activity Logs',
+  };
+
   const tabLabels = {
+    admin: adminLabels[adminSection] || 'Admin Dashboard',
     dashboard: 'Operations Dashboard',
     citizen: 'Citizen SOS & Tracking',
     organization: 'Organization Command Hub',

@@ -1,0 +1,301 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\DisasterEvent;
+use App\Models\Distribution;
+use App\Models\EmergencyRequest;
+use App\Models\Organization;
+use App\Models\ReliefRequest;
+use App\Models\Resource;
+use App\Models\Shelter;
+use App\Models\User;
+use App\Models\Volunteer;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class AdminDashboardTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function seedActors(): array
+    {
+        $org = Organization::create([
+            'name' => 'Red Cross Relief',
+            'type' => 'ngo',
+            'registration_number' => 'RC-2026-01',
+            'email' => 'rc@example.org',
+            'phone' => '9000010000',
+            'area' => 'Central Zone',
+            'status' => 'active',
+        ]);
+
+        $admin = User::create([
+            'name' => 'HQ Admin',
+            'email' => 'admin@example.org',
+            'password' => Hash::make('AdminPass#123'),
+            'role' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $orgUser = User::create([
+            'name' => 'Org Coordinator',
+            'email' => 'org@example.org',
+            'password' => Hash::make('OrgPass#123'),
+            'role' => 'organization',
+            'organization_id' => $org->id,
+            'is_active' => true,
+        ]);
+
+        $shelter = Shelter::create([
+            'shelter_name' => 'Central High School Camp',
+            'camp_type' => 'relief_camp',
+            'area' => 'Central Zone',
+            'capacity' => 200,
+            'current_occupancy' => 80,
+            'status' => 'OPEN',
+            'organization_id' => $org->id,
+        ]);
+
+        $campAdmin = User::create([
+            'name' => 'Camp Head Asha',
+            'email' => 'camphead@example.org',
+            'password' => Hash::make('CampPass#123'),
+            'role' => 'camp_head',
+            'shelter_id' => $shelter->shelter_id,
+            'is_active' => true,
+        ]);
+
+        $volunteerUser = User::create([
+            'name' => 'Vol Arjun',
+            'email' => 'arjun@example.org',
+            'password' => Hash::make('VolPass#123'),
+            'role' => 'volunteer',
+            'is_active' => true,
+        ]);
+
+        $volunteer = Volunteer::create([
+            'user_id' => $volunteerUser->id,
+            'volunteer_code' => 'VOL-2026-0001',
+            'name' => 'Vol Arjun',
+            'phone' => '9111122222',
+            'skills' => 'Water Rescue, First Aid',
+            'assigned_area' => 'Central Zone',
+            'organization_id' => $org->id,
+            'is_available' => true,
+            'assignment_status' => 'available',
+        ]);
+
+        return compact('org', 'admin', 'orgUser', 'shelter', 'campAdmin', 'volunteerUser', 'volunteer');
+    }
+
+    private function asToken(string $token): self
+    {
+        $this->app['auth']->forgetGuards();
+
+        return $this->withToken($token);
+    }
+
+    public function test_admin_routes_enforce_role_based_access_control(): void
+    {
+        $actors = $this->seedActors();
+
+        // 1. Unauthenticated blocked (401)
+        $this->getJson('/api/admin/overview')->assertStatus(401);
+
+        // 2. Non-admin roles blocked (403)
+        foreach ([$actors['orgUser'], $actors['campAdmin'], $actors['volunteerUser']] as $nonAdmin) {
+            $token = $nonAdmin->createToken('test')->plainTextToken;
+            $this->asToken($token)->getJson('/api/admin/overview')->assertStatus(403);
+            $this->asToken($token)->postJson('/api/admin/disasters', [])->assertStatus(403);
+        }
+
+        // 3. Admin allowed (200)
+        $adminToken = $actors['admin']->createToken('admin')->plainTextToken;
+        $this->asToken($adminToken)
+            ->getJson('/api/admin/overview')
+            ->assertStatus(200)
+            ->assertJsonPath('metrics.total_organizations', 1)
+            ->assertJsonPath('metrics.total_volunteers', 1)
+            ->assertJsonPath('metrics.total_camps', 1);
+    }
+
+    public function test_admin_can_manage_organizations_users_and_block_deactivated_login(): void
+    {
+        $actors = $this->seedActors();
+        $adminToken = $actors['admin']->createToken('admin')->plainTextToken;
+
+        // Organization status toggle & details
+        $this->asToken($adminToken)
+            ->getJson('/api/admin/organizations')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'organizations');
+
+        $this->asToken($adminToken)
+            ->getJson("/api/admin/organizations/{$actors['org']->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('organization.name', 'Red Cross Relief');
+
+        $this->asToken($adminToken)
+            ->patchJson("/api/admin/organizations/{$actors['org']->id}/status", ['status' => 'suspended'])
+            ->assertStatus(200)
+            ->assertJsonPath('organization.status', 'suspended');
+
+        // User management: cannot deactivate self
+        $this->asToken($adminToken)
+            ->patchJson("/api/admin/users/{$actors['admin']->id}/status", ['is_active' => false])
+            ->assertStatus(422);
+
+        // Deactivate org user and verify login is blocked (403)
+        $this->asToken($adminToken)
+            ->patchJson("/api/admin/users/{$actors['orgUser']->id}/status", ['is_active' => false])
+            ->assertStatus(200)
+            ->assertJsonPath('user.is_active', false);
+
+        $this->app['auth']->forgetGuards();
+        $this->postJson('/api/login', [
+            'email' => 'org@example.org',
+            'password' => 'OrgPass#123',
+        ])->assertStatus(403);
+
+        // Reactivate & verify role assignment
+        $this->asToken($adminToken)
+            ->patchJson("/api/admin/users/{$actors['orgUser']->id}/status", ['is_active' => true])
+            ->assertStatus(200);
+
+        $this->asToken($adminToken)
+            ->patchJson("/api/admin/users/{$actors['campAdmin']->id}/role", ['role' => 'camp_head', 'shelter_id' => $actors['shelter']->shelter_id])
+            ->assertStatus(200);
+    }
+
+    public function test_admin_disasters_sos_rescue_coordination_camps_resources_reports_and_logs(): void
+    {
+        $actors = $this->seedActors();
+        $adminToken = $actors['admin']->createToken('admin')->plainTextToken;
+
+        // Create & update disaster event
+        $evtRes = $this->asToken($adminToken)
+            ->postJson('/api/admin/disasters', [
+                'title' => 'Coastal Cyclone 2026',
+                'type' => 'cyclone',
+                'severity' => 'critical',
+                'location_name' => 'East Coast',
+                'description' => 'Severe cyclonic surge',
+            ])->assertStatus(201);
+        $eventId = $evtRes->json('disaster.id');
+
+        $this->asToken($adminToken)
+            ->putJson("/api/admin/disasters/{$eventId}", ['severity' => 'high', 'status' => 'active'])
+            ->assertStatus(200)
+            ->assertJsonPath('disaster.severity', 'high');
+
+        // Seed SOS, Resources, Distribution, ReliefRequest
+        $sos1 = EmergencyRequest::create([
+            'request_number' => 'DMS-SOS-2026-00101',
+            'disaster_event_id' => $eventId,
+            'request_type' => 'SOS',
+            'description' => 'Flooded street rescue',
+            'location_name' => 'East Coast Harbor',
+            'people_affected' => 4,
+            'priority' => 'high',
+            'status' => 'submitted',
+            'source' => 'android_sos',
+        ]);
+
+        $sos2 = EmergencyRequest::create([
+            'request_number' => 'DMS-SOS-2026-00102',
+            'disaster_event_id' => $eventId,
+            'request_type' => 'Rescue',
+            'description' => 'Bridge trapped family',
+            'location_name' => 'North Pier',
+            'people_affected' => 3,
+            'priority' => 'medium',
+            'status' => 'pending',
+        ]);
+
+        $resource = Resource::create([
+            'item_name' => 'Drinking Water Bottles',
+            'category' => 'water',
+            'quantity_available' => 25, // shortage <= 50
+            'unit' => 'cases',
+            'warehouse_location' => 'Central Depot',
+            'organization_id' => $actors['org']->id,
+        ]);
+
+        Distribution::create([
+            'request_id' => $sos1->request_number,
+            'resource_id' => $resource->resource_id,
+            'quantity_distributed' => 10,
+            'distributed_by_volunteer_id' => $actors['volunteer']->volunteer_id,
+            'organization_id' => $actors['org']->id,
+            'delivery_status' => 'completed',
+        ]);
+
+        ReliefRequest::create([
+            'request_id' => 'REL-1001',
+            'citizen_name' => 'Sita Devi',
+            'phone' => '9888811111',
+            'area' => 'East Coast',
+            'urgency_level' => 'high',
+            'resource_type_needed' => 'Drinking Water',
+            'quantity_needed' => 20,
+            'status' => 'pending',
+        ]);
+
+        // SOS filtering & prioritization
+        $this->asToken($adminToken)
+            ->getJson('/api/admin/sos-requests?severity=high&disaster_type=cyclone')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'requests');
+
+        $this->asToken($adminToken)
+            ->patchJson("/api/admin/sos-requests/{$sos1->id}", [
+                'priority' => 'critical',
+                'organization_id' => $actors['org']->id,
+                'note' => 'Escalated by Admin',
+            ])->assertStatus(200)
+            ->assertJsonPath('request.priority', 'critical');
+
+        // Rescue coordination: assign volunteer & reject double-booking conflict
+        $this->asToken($adminToken)
+            ->postJson('/api/admin/rescue-coordination/assign', [
+                'volunteer_id' => $actors['volunteer']->volunteer_id,
+                'emergency_request_id' => $sos1->id,
+                'notes' => 'Deploy rescue boat',
+            ])->assertStatus(201);
+
+        $this->asToken($adminToken)
+            ->postJson('/api/admin/rescue-coordination/assign', [
+                'volunteer_id' => $actors['volunteer']->volunteer_id,
+                'emergency_request_id' => $sos2->id,
+            ])->assertStatus(409);
+
+        // Camps monitoring (includes assigned camp_head)
+        $this->asToken($adminToken)
+            ->getJson('/api/admin/camps')
+            ->assertStatus(200)
+            ->assertJsonPath('camps.0.available_capacity', 120)
+            ->assertJsonPath('camps.0.camp_admins.0.email', 'camphead@example.org');
+
+        // Resources monitoring (identifies shortage & pending requests)
+        $this->asToken($adminToken)
+            ->getJson('/api/admin/resources?shortages_only=1')
+            ->assertStatus(200)
+            ->assertJsonPath('summary.shortage_items_count', 1)
+            ->assertJsonPath('summary.pending_requests_count', 1);
+
+        // Reports & analytics
+        $this->asToken($adminToken)
+            ->getJson('/api/admin/reports')
+            ->assertStatus(200)
+            ->assertJsonPath('rescue_summary.total', 2)
+            ->assertJsonPath('volunteer_assignments.total_assignments', 1);
+
+        // Activity logs include admin actions
+        $this->asToken($adminToken)
+            ->getJson('/api/admin/activity-logs?category=admin')
+            ->assertStatus(200)
+            ->assertJsonPath('logs.0.category', 'admin');
+    }
+}

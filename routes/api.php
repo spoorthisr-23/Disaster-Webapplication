@@ -189,3 +189,34 @@ Route::prefix('v1')->group(function () {
             ->middleware('limit.json:64');
     });
 });
+
+// ==============================================================================
+// 14. ADMIN COMMAND CENTER (SYSTEM-WIDE MONITORING & COORDINATION)
+// ==============================================================================
+Route::prefix('admin')->middleware(['auth:sanctum', 'admin'])->group(function () {
+    Route::get('/overview', [\App\Http\Controllers\AdminController::class, 'overview']);
+
+    Route::get('/organizations', [\App\Http\Controllers\AdminController::class, 'organizations']);
+    Route::get('/organizations/{id}', [\App\Http\Controllers\AdminController::class, 'showOrganization']);
+    Route::patch('/organizations/{id}/status', [\App\Http\Controllers\AdminController::class, 'updateOrganizationStatus']);
+
+    Route::get('/users', [\App\Http\Controllers\AdminController::class, 'users']);
+    Route::patch('/users/{id}/status', [\App\Http\Controllers\AdminController::class, 'updateUserStatus']);
+    Route::patch('/users/{id}/role', [\App\Http\Controllers\AdminController::class, 'updateUserRole']);
+
+    Route::get('/disasters', [\App\Http\Controllers\AdminController::class, 'disasters']);
+    Route::post('/disasters', [\App\Http\Controllers\AdminController::class, 'storeDisaster']);
+    Route::put('/disasters/{id}', [\App\Http\Controllers\AdminController::class, 'updateDisaster']);
+
+    Route::get('/sos-requests', [\App\Http\Controllers\AdminController::class, 'sosRequests']);
+    Route::get('/sos-requests/{id}', [\App\Http\Controllers\AdminController::class, 'showSosRequest']);
+    Route::patch('/sos-requests/{id}', [\App\Http\Controllers\AdminController::class, 'updateSosRequest']);
+
+    Route::get('/rescue-coordination', [\App\Http\Controllers\AdminController::class, 'rescueCoordination']);
+    Route::post('/rescue-coordination/assign', [\App\Http\Controllers\AdminController::class, 'assignRescueVolunteer']);
+
+    Route::get('/camps', [\App\Http\Controllers\AdminController::class, 'camps']);
+    Route::get('/resources', [\App\Http\Controllers\AdminController::class, 'resources']);
+    Route::get('/reports', [\App\Http\Controllers\AdminController::class, 'reports']);
+    Route::get('/activity-logs', [\App\Http\Controllers\AdminController::class, 'activityLogs']);
+});

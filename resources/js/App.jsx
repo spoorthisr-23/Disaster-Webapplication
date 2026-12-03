@@ -10,6 +10,7 @@ import { DistributionsView } from './components/DistributionsView';
 import { SheltersView } from './components/SheltersView';
 import { VolunteersView } from './components/VolunteersView';
 import { OrganizationDashboardView } from './components/OrganizationDashboardView';
+import { AdminDashboardView } from './components/admin/AdminDashboardView';
 import { CitizenPortalView } from './components/CitizenPortalView';
 import { LoginView } from './components/LoginView';
 
@@ -27,6 +28,7 @@ export function App() {
     try {
       const stored = localStorage.getItem('auth_user');
       const u = stored ? JSON.parse(stored) : null;
+      if (u?.role === 'admin') return 'admin';
       return u?.role === 'organization' ? 'organization' : 'dashboard';
     } catch {
       return 'dashboard';
@@ -34,6 +36,7 @@ export function App() {
   });
 
   const [orgActiveSection, setOrgActiveSection] = useState('overview');
+  const [adminSection, setAdminSection] = useState('overview');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   const [isAuthView, setIsAuthView] = useState(() => {
@@ -63,7 +66,10 @@ export function App() {
     setUser(loggedInUser);
     setIsAuthView(false);
     window.history.pushState({}, '', '/');
-    if (loggedInUser?.role === 'organization') {
+    if (loggedInUser?.role === 'admin') {
+      setAdminSection('overview');
+      setActiveTab('admin');
+    } else if (loggedInUser?.role === 'organization') {
       setActiveTab('organization');
     } else {
       setActiveTab('dashboard');
@@ -116,6 +122,8 @@ export function App() {
         setIsMobileOpen={setIsMobileSidebarOpen}
         orgActiveSection={orgActiveSection}
         setOrgActiveSection={setOrgActiveSection}
+        adminSection={adminSection}
+        setAdminSection={setAdminSection}
       />
 
       {/* 2. Main Content Viewport */}
@@ -126,9 +134,17 @@ export function App() {
           onLogout={handleLogout}
           onOpenLogin={handleOpenLogin}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+          adminSection={adminSection}
         />
 
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          {activeTab === 'admin' && user?.role === 'admin' && (
+            <AdminDashboardView
+              activeSection={adminSection}
+              setActiveSection={setAdminSection}
+              user={user}
+            />
+          )}
           {activeTab === 'dashboard' && <DashboardView onNavigate={setActiveTab} />}
           {activeTab === 'citizen' && <CitizenPortalView onNavigate={setActiveTab} />}
           {activeTab === 'organization' && (
