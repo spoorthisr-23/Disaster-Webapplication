@@ -1,7 +1,6 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import jsQR from 'jsqr';
+import React, { useEffect, useState, useCallback } from 'react';
 import QRCode from 'qrcode';
-import { QrCode, KeyRound, Camera, CameraOff, CheckCircle2, Play, LogOut, ShieldCheck, RefreshCw, Timer } from 'lucide-react';
+import { QrCode, KeyRound, CheckCircle2, Play, LogOut, ShieldCheck, RefreshCw, Timer } from 'lucide-react';
 import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from '../admin/AdminUi';
@@ -22,11 +21,6 @@ export function CampQrPinVerificationSection() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
-
-  const [cameraActive, setCameraActive] = useState(false);
-  const videoRef = useRef(null);
-  const canvasRef = useRef(null);
-  const streamRef = useRef(null);
 
   const generateCampGateQr = useCallback(async () => {
     setCampQrLoading(true);
@@ -76,16 +70,6 @@ export function CampQrPinVerificationSection() {
     return () => clearInterval(timer);
   }, [campQr, generateCampGateQr]);
 
-  const stopCamera = useCallback(() => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-    setCameraActive(false);
-  }, []);
-
-  useEffect(() => () => stopCamera(), [stopCamera]);
-
   const verifyQrToken = async (token) => {
     setError(null);
     setSuccess(null);
@@ -96,55 +80,6 @@ export function CampQrPinVerificationSection() {
     } catch (err) {
       setVerifiedData(null);
       setError(err.message || 'QR verification failed.');
-    }
-  };
-
-  useEffect(() => {
-    if (!cameraActive) return undefined;
-    let rafId = null;
-
-    const tick = () => {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      if (video && canvas && video.readyState === video.HAVE_ENOUGH_DATA) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const decoded = jsQR(imageData.data, imageData.width, imageData.height);
-        if (decoded?.data) {
-          setQrTokenInput(decoded.data);
-          stopCamera();
-          verifyQrToken(decoded.data);
-          return;
-        }
-      }
-      rafId = requestAnimationFrame(tick);
-    };
-
-    rafId = requestAnimationFrame(tick);
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId);
-    };
-  }, [cameraActive, stopCamera]);
-
-  const startCamera = async () => {
-    setError(null);
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError('Camera access is not supported in this browser. Paste the QR token below or use PIN verification.');
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-      setCameraActive(true);
-    } catch {
-      setError('Unable to access camera. Paste the volunteer QR token or use PIN verification.');
     }
   };
 
@@ -279,11 +214,11 @@ export function CampQrPinVerificationSection() {
               }`}
             >
               <QrCode className="w-4 h-4" />
-              QR Code Scan / Token
+              QR Token Verification
             </button>
             <button
               type="button"
-              onClick={() => { stopCamera(); setMode('pin'); }}
+              onClick={() => setMode('pin')}
               className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
                 mode === 'pin' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-[#5B6475]'
               }`}
@@ -295,29 +230,15 @@ export function CampQrPinVerificationSection() {
 
           {mode === 'qr' ? (
             <div className="space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-[#172033]">Camera QR Scanner</span>
-                {cameraActive ? (
-                  <button type="button" onClick={stopCamera} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-semibold cursor-pointer">
-                    <CameraOff className="w-3.5 h-3.5" /> Stop Camera
-                  </button>
-                ) : (
-                  <button type="button" onClick={startCamera} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-semibold cursor-pointer">
-                    <Camera className="w-3.5 h-3.5" /> Start Camera Scan
-                  </button>
-                )}
-              </div>
-
-              <div className={cameraActive ? 'block rounded-xl overflow-hidden bg-black' : 'hidden'}>
-                <video ref={videoRef} className="w-full max-h-48 object-cover" muted playsInline />
-                <canvas ref={canvasRef} className="hidden" />
-              </div>
+              <p className="text-[#5B6475]">
+                Enter or paste the volunteer&apos;s verification QR token (`VQR-...`) to confirm their camp arrival.
+              </p>
 
               <div className="flex gap-2">
                 <input
                   value={qrTokenInput}
                   onChange={(e) => setQrTokenInput(e.target.value)}
-                  placeholder="Paste scanned QR token (e.g. VQR-...)"
+                  placeholder="Paste volunteer QR token (e.g. VQR-...)"
                   className="flex-1 h-9 px-3 rounded-xl border border-[#D8DEE8]"
                 />
                 <button
