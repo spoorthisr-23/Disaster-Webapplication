@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsureAdminRole;
+use App\Http\Middleware\EnsureCampAdminRole;
 use App\Http\Middleware\LimitJsonPayloadSize;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
@@ -23,6 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'limit.json' => LimitJsonPayloadSize::class,
             'admin' => EnsureAdminRole::class,
+            'camp_admin' => EnsureCampAdminRole::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

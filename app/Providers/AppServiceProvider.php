@@ -48,5 +48,23 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinutes(10, 3)->by('vol-reset:' . $request->ip() . '|' . $identifier);
         });
+
+        RateLimiter::for('camp-verify', function (Request $request) {
+            $actor = $request->user()?->id ?? $request->ip();
+
+            return Limit::perMinute(15)->by('camp-verify:' . $actor);
+        });
+
+        RateLimiter::for('camp-qr-generate', function (Request $request) {
+            $actor = $request->user()?->id ?? $request->ip();
+
+            return Limit::perMinute(20)->by('camp-qr-gen:' . $actor);
+        });
+
+        RateLimiter::for('volunteer-camp-qr', function (Request $request) {
+            $actor = $request->user()?->volunteer_id ?? $request->user()?->id ?? $request->ip();
+
+            return Limit::perMinute(15)->by('vol-camp-qr:' . $actor);
+        });
     }
 }

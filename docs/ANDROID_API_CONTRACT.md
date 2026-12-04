@@ -430,6 +430,11 @@ Android P2P messages (Bluetooth / Wi-Fi Direct / Google Nearby Connections) are 
 - **`GET /api/v1/shelters/nearby?lat=12.9716&lng=77.5946&radius_km=50` (`200 OK`)**: Returns open shelters sorted by `distance_km` ascending (`shelter_id, shelter_name, camp_type, area, address, latitude, longitude, distance_km, capacity, current_occupancy, available_capacity, status, has_food, has_water, has_medical, organization_id, contact_person, contact_phone`).
 - **`PATCH /api/v1/shelters/{id}/occupancy` (`Bearer`)** Request: `{ "current_occupancy": 85, "has_food": true, "has_water": true, "has_medical": true }`.
 
+### 4.9 Dynamic 60-Second Camp QR Volunteer Check-In (`Bearer` Required)
+Camp Admins generate a rotating 60-second Camp QR (`CQR-...`, stored hashed in `camp_qr_sessions`). Multiple authorized volunteers may scan the same QR within its 60-second window (once per volunteer):
+- **`POST /api/volunteer/camp-qr/preview`** Request: `{ "qr_token": "CQR-..." }` -> `200 OK` with `{ "camp": { shelter_id, shelter_name, area, address, status, organization_name }, "expires_at", "remaining_seconds", "volunteer": { volunteer_id, volunteer_code, name, organization_name } }`. Returns `403` if volunteer is not assigned/authorized for the camp, `409` if already used or already checked in, `422` if expired/invalid/revoked, `429` if rate-limited (`15/min`).
+- **`POST /api/volunteer/camp-qr/check-in`** Request: `{ "qr_token": "CQR-..." }` -> `201 Created` with `{ "attendance": { id, volunteer_id, shelter_id, camp_name, verification_method: "camp_qr", status: "checked_in", check_in_at, ... }, "camp": { ... } }`.
+
 ---
 
 ## 5. Error Responses & HTTP Status Codes

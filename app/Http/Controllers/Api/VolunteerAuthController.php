@@ -12,6 +12,10 @@ use App\Http\Requests\Volunteer\VolunteerRegisterRequest;
 use App\Http\Requests\Volunteer\VolunteerResetPasswordRequest;
 use App\Models\User;
 use App\Models\Volunteer;
+use App\Models\VolunteerAttendance;
+use App\Models\VolunteerAssignment;
+use App\Models\VolunteerTask;
+use App\Services\VolunteerVerificationService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,6 +28,10 @@ use Illuminate\Support\Facades\Mail;
 class VolunteerAuthController extends Controller
 {
     use ApiResponse;
+
+    public function __construct(private readonly VolunteerVerificationService $verificationService)
+    {
+    }
 
     /**
      * Register a new volunteer user + linked volunteer profile and issue a Sanctum token.
@@ -90,11 +98,13 @@ class VolunteerAuthController extends Controller
             return $this->errorResponse('This account is not registered as a volunteer.', 403);
         }
 
-        $volunteer = $user->volunteer;
+        $volunteer = $user->resolveVolunteer();
         if (!$volunteer) {
             return $this->errorResponse('Volunteer profile not found for this account.', 404);
         }
 
+        $volunteer->load(['organization', 'shelter']);
+        $this->verificationService->ensureQrToken($volunteer);
         $token = $user->createToken('volunteer-android')->plainTextToken;
 
         return $this->successResponse([
@@ -317,6 +327,186 @@ class VolunteerAuthController extends Controller
         );
     }
 
+    /**
+     * Get the authenticated volunteer's dashboard summary, QR token, tasks, and attendance records.
+     */
+    public function dashboard(Request $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $volunteer->load(['organization', 'shelter']);
+        $qrToken = $this->verificationService->ensureQrToken($volunteer);
+
+        $attendances = VolunteerAttendance::with('shelter')
+            ->where('volunteer_id', $volunteer->volunteer_id)
+            ->orderByDesc('check_in_at')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn ($a) => $this->verificationService->formatAttendance($a))
+            ->values();
+
+        $activeAttendance = $attendances->first(fn ($a) => in_array($a['status'], ['checked_in', 'on_duty'], true));
+
+        $tasks = VolunteerTask::with('shelter')
+            ->where('volunteer_id', $volunteer->volunteer_id)
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn ($t) => [
+                'id' => $t->id,
+                'title' => $t->title,
+                'description' => $t->description,
+                'category' => $t->category,
+                'priority' => $t->priority,
+                'status' => $t->status,
+                'camp_name' => $t->shelter?->shelter_name,
+                'due_at' => $t->due_at?->toIso8601String(),
+            ]);
+
+        $assignments = VolunteerAssignment::with(['shelter', 'emergencyRequest'])
+            ->where('volunteer_id', $volunteer->volunteer_id)
+            ->orderByDesc('id')
+            ->get();
+
+        return $this->successResponse([
+            'volunteer' => $this->formatVolunteerPayload($request->user(), $volunteer),
+            'qr_token' => $qrToken,
+            'pin_status' => [
+                'has_active_pin' => !empty($volunteer->pin_hash) && $volunteer->pin_expires_at && $volunteer->pin_expires_at->isFuture(),
+                'expires_at' => $volunteer->pin_expires_at?->toIso8601String(),
+                'locked_until' => $volunteer->pin_locked_until && $volunteer->pin_locked_until->isFuture()
+                    ? $volunteer->pin_locked_until->toIso8601String()
+                    : null,
+            ],
+            'active_attendance' => $activeAttendance,
+            'attendance_history' => $attendances,
+            'tasks' => $tasks,
+            'assignments' => $assignments,
+        ], 'Volunteer dashboard retrieved.');
+    }
+
+    /**
+     * Get volunteer's opaque QR token and PIN expiry metadata (never exposing pin_hash).
+     */
+    public function qrPinStatus(Request $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $qrToken = $this->verificationService->ensureQrToken($volunteer);
+
+        return $this->successResponse([
+            'volunteer_id' => $volunteer->volunteer_id,
+            'volunteer_code' => $volunteer->volunteer_code ?? ('VOL-' . $volunteer->volunteer_id),
+            'qr_token' => $qrToken,
+            'has_active_pin' => !empty($volunteer->pin_hash) && $volunteer->pin_expires_at && $volunteer->pin_expires_at->isFuture(),
+            'pin_expires_at' => $volunteer->pin_expires_at?->toIso8601String(),
+        ], 'Volunteer verification credentials retrieved.');
+    }
+
+    /**
+     * Regenerate a single-use, 15-minute expiring 6-digit PIN hashed securely in DB.
+     */
+    public function regeneratePin(Request $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $result = $this->verificationService->regeneratePin($volunteer);
+
+        return $this->successResponse($result, 'New one-time verification PIN generated (valid for 15 minutes).');
+    }
+
+    /**
+     * Read-only attendance and duty timings belonging solely to the authenticated volunteer.
+     */
+    public function attendance(Request $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $records = VolunteerAttendance::with('shelter')
+            ->where('volunteer_id', $volunteer->volunteer_id)
+            ->orderByDesc('check_in_at')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn ($a) => $this->verificationService->formatAttendance($a))
+            ->values();
+
+        return $this->successResponse([
+            'active_attendance' => $records->first(fn ($a) => in_array($a['status'], ['checked_in', 'on_duty'], true)),
+            'records' => $records,
+        ], 'Volunteer attendance history retrieved.');
+    }
+
+    /**
+     * Validate a scanned dynamic Camp QR token and return camp details for volunteer confirmation.
+     */
+    public function previewCampQr(Request $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $validated = $request->validate([
+            'qr_token' => 'required|string|max:120',
+        ]);
+
+        $result = $this->verificationService->validateDynamicCampQrForVolunteer(
+            $volunteer,
+            (string) $validated['qr_token']
+        );
+
+        if (! $result['ok']) {
+            return $this->errorResponse($result['message'], $result['status']);
+        }
+
+        return $this->successResponse([
+            'camp' => $result['camp'],
+            'expires_at' => $result['expires_at'],
+            'remaining_seconds' => $result['remaining_seconds'],
+            'volunteer' => $result['volunteer'],
+        ], 'Camp QR verified. Confirm check-in when ready.');
+    }
+
+    /**
+     * Confirm and record a volunteer check-in against a valid 60-second dynamic Camp QR session.
+     */
+    public function confirmCampQrCheckIn(Request $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $validated = $request->validate([
+            'qr_token' => 'required|string|max:120',
+        ]);
+
+        $result = $this->verificationService->confirmDynamicCampQrCheckIn(
+            $volunteer,
+            (string) $validated['qr_token']
+        );
+
+        if (! $result['ok']) {
+            return $this->errorResponse($result['message'], $result['status']);
+        }
+
+        return $this->successResponse([
+            'attendance' => $result['attendance'],
+            'camp' => $result['camp'],
+        ], 'Checked into camp successfully.', 201);
+    }
+
     private function findVolunteerAccountByIdentifier(string $identifier): ?User
     {
         if ($identifier === '') {
@@ -340,11 +530,12 @@ class VolunteerAuthController extends Controller
     private function requireAuthenticatedVolunteer(Request $request): Volunteer|JsonResponse
     {
         $user = $request->user();
-        if (!$user || (!$user->isVolunteer() && !$user->volunteer)) {
+        $volunteer = $user ? $user->resolveVolunteer() : null;
+
+        if (!$user || (!$user->isVolunteer() && !$volunteer)) {
             return $this->errorResponse('Volunteer access required.', 403);
         }
 
-        $volunteer = $user->volunteer;
         if (!$volunteer) {
             return $this->errorResponse('Volunteer profile not found.', 404);
         }

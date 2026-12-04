@@ -133,6 +133,14 @@ Route::prefix('volunteer')->group(function () {
         Route::get('/camps', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'myCamps']);
         Route::post('/reports', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'storeReport'])
             ->middleware('limit.json:64');
+        Route::get('/dashboard', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'dashboard']);
+        Route::get('/qr-pin', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'qrPinStatus']);
+        Route::post('/pin/regenerate', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'regeneratePin']);
+        Route::get('/attendance', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'attendance']);
+        Route::post('/camp-qr/preview', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'previewCampQr'])
+            ->middleware('throttle:volunteer-camp-qr');
+        Route::post('/camp-qr/check-in', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'confirmCampQrCheckIn'])
+            ->middleware('throttle:volunteer-camp-qr');
     });
 });
 
@@ -219,4 +227,39 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'admin'])->group(function ()
     Route::get('/resources', [\App\Http\Controllers\AdminController::class, 'resources']);
     Route::get('/reports', [\App\Http\Controllers\AdminController::class, 'reports']);
     Route::get('/activity-logs', [\App\Http\Controllers\AdminController::class, 'activityLogs']);
+});
+
+// ==============================================================================
+// 15. CAMP ADMIN PORTAL (SCOPED STRICTLY TO ASSIGNED SHELTER / RELIEF CAMP)
+// ==============================================================================
+Route::prefix('camp-admin')->middleware(['auth:sanctum', 'camp_admin'])->group(function () {
+    Route::get('/overview', [\App\Http\Controllers\CampAdminController::class, 'overview']);
+    Route::get('/camp', [\App\Http\Controllers\CampAdminController::class, 'campInfo']);
+    Route::put('/camp', [\App\Http\Controllers\CampAdminController::class, 'updateCampInfo']);
+
+    Route::get('/occupancy', [\App\Http\Controllers\CampAdminController::class, 'occupancy']);
+    Route::put('/occupancy', [\App\Http\Controllers\CampAdminController::class, 'updateOccupancy']);
+    Route::post('/occupancy/request-capacity', [\App\Http\Controllers\CampAdminController::class, 'requestCapacity']);
+
+    Route::get('/volunteers', [\App\Http\Controllers\CampAdminController::class, 'volunteers']);
+    Route::post('/volunteers/{id}/tasks', [\App\Http\Controllers\CampAdminController::class, 'storeTask']);
+
+    Route::post('/qr/generate', [\App\Http\Controllers\CampAdminController::class, 'generateCampQr'])
+        ->middleware('throttle:camp-qr-generate');
+    Route::post('/verify', [\App\Http\Controllers\CampAdminController::class, 'verifyIdentity'])
+        ->middleware('throttle:camp-verify');
+
+    Route::get('/attendance', [\App\Http\Controllers\CampAdminController::class, 'attendanceIndex']);
+    Route::post('/attendance/check-in', [\App\Http\Controllers\CampAdminController::class, 'checkIn']);
+    Route::post('/attendance/{id}/start-duty', [\App\Http\Controllers\CampAdminController::class, 'startDuty']);
+    Route::post('/attendance/{id}/check-out', [\App\Http\Controllers\CampAdminController::class, 'checkOut']);
+
+    Route::get('/resources', [\App\Http\Controllers\CampAdminController::class, 'resources']);
+    Route::get('/supply-requests', [\App\Http\Controllers\CampAdminController::class, 'supplyRequests']);
+    Route::post('/supply-requests', [\App\Http\Controllers\CampAdminController::class, 'storeSupplyRequest']);
+
+    Route::get('/sos-requests', [\App\Http\Controllers\CampAdminController::class, 'sosMonitoring']);
+    Route::get('/map', [\App\Http\Controllers\CampAdminController::class, 'mapData']);
+    Route::post('/recommendations', [\App\Http\Controllers\CampAdminController::class, 'recommendSos']);
+    Route::get('/activities', [\App\Http\Controllers\CampAdminController::class, 'activities']);
 });

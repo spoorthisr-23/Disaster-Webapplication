@@ -1,0 +1,1022 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\CampInventory;
+use App\Models\CampInventoryMovement;
+use App\Models\CampRecommendation;
+use App\Models\DisasterEvent;
+use App\Models\EmergencyRequest;
+use App\Models\Resource;
+use App\Models\Shelter;
+use App\Models\SupplyRequest;
+use App\Models\SupplyRequestItem;
+use App\Models\Volunteer;
+use App\Models\VolunteerAttendance;
+use App\Models\VolunteerAssignment;
+use App\Models\VolunteerTask;
+use App\Services\VolunteerVerificationService;
+use App\Support\GeoDistance;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+
+class CampAdminController extends Controller
+{
+    private const LOW_STOCK_THRESHOLD = 50;
+    private const NEARBY_RADIUS_KM = 100.0;
+
+    public function __construct(private readonly VolunteerVerificationService $verificationService)
+    {
+    }
+
+    /**
+     * Resolve ONLY the shelter assigned to the authenticated Camp Admin.
+     */
+    private function resolveAssignedCamp(Request $request): Shelter
+    {
+        return Shelter::with('organization')
+            ->where('shelter_id', (int) $request->user()->shelter_id)
+            ->firstOrFail();
+    }
+
+    /**
+     * Camp-scoped overview metrics and recent camp activities.
+     */
+    public function overview(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+        $campId = $camp->shelter_id;
+
+        $assignedVolunteerIds = $this->campVolunteerIds($campId);
+        $checkedInCount = VolunteerAttendance::where('shelter_id', $campId)
+            ->whereIn('status', ['checked_in', 'on_duty'])
+            ->count();
+
+        $activeTasksCount = VolunteerTask::where('shelter_id', $campId)
+            ->whereIn('status', ['PENDING', 'IN_PROGRESS', 'pending', 'in_progress'])
+            ->count();
+
+        $pendingSupplyCount = SupplyRequest::where('shelter_id', $campId)
+            ->whereIn('status', ['PENDING_REVIEW', 'pending'])
+            ->count();
+
+        $lowStockCount = CampInventory::where('shelter_id', $campId)
+            ->where('quantity', '<=', self::LOW_STOCK_THRESHOLD)
+            ->count();
+
+        $relevantSos = $this->fetchRelevantSosCollection($camp);
+        $pendingSosCount = $relevantSos->filter(
+            fn ($r) => in_array(strtolower((string) $r['status']), ['submitted', 'pending', 'pending_approval'], true)
+        )->count();
+
+        $capacity = max(1, (int) $camp->capacity);
+        $occupancy = (int) $camp->current_occupancy;
+
+        return response()->json([
+            'camp' => $this->formatCamp($camp),
+            'metrics' => [
+                'capacity' => (int) $camp->capacity,
+                'current_occupancy' => $occupancy,
+                'available_capacity' => max(0, (int) $camp->capacity - $occupancy),
+                'occupancy_percent' => min(100, (int) round(($occupancy / $capacity) * 100)),
+                'assigned_volunteers_count' => count($assignedVolunteerIds),
+                'checked_in_volunteers_count' => $checkedInCount,
+                'active_camp_activities' => $activeTasksCount,
+                'pending_resource_requests' => $pendingSupplyCount,
+                'low_stock_alerts' => $lowStockCount,
+                'relevant_pending_sos' => $pendingSosCount,
+            ],
+            'recent_activities' => array_slice($this->buildCampActivityFeed($camp), 0, 10),
+        ]);
+    }
+
+    /**
+     * Assigned camp details.
+     */
+    public function campInfo(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+
+        return response()->json(['camp' => $this->formatCamp($camp)]);
+    }
+
+    /**
+     * Update permitted camp-level contact and facility flags ONLY.
+     */
+    public function updateCampInfo(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+
+        $validated = $request->validate([
+            'contact_person' => ['nullable', 'string', 'max:100'],
+            'contact_phone' => ['nullable', 'string', 'max:30'],
+            'has_food' => ['sometimes', 'boolean'],
+            'has_water' => ['sometimes', 'boolean'],
+            'has_medical' => ['sometimes', 'boolean'],
+        ]);
+
+        $camp->update($validated);
+
+        return response()->json([
+            'message' => 'Assigned camp information updated.',
+            'camp' => $this->formatCamp($camp->fresh('organization')),
+        ]);
+    }
+
+    /**
+     * Occupancy details and historical capacity requests for this camp.
+     */
+    public function occupancy(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+
+        $capacityRequests = EmergencyRequest::where('shelter_id', $camp->shelter_id)
+            ->where(function ($q) {
+                $q->where('request_type', 'shelter_expansion')
+                    ->orWhere('request_type', 'like', '%Shelter%');
+            })
+            ->orderByDesc('id')
+            ->limit(15)
+            ->get();
+
+        return response()->json([
+            'camp' => $this->formatCamp($camp),
+            'capacity_requests' => $capacityRequests,
+        ]);
+    }
+
+    /**
+     * Update current occupancy strictly within registered camp capacity.
+     */
+    public function updateOccupancy(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+
+        $validated = $request->validate([
+            'current_occupancy' => ['required', 'integer', 'min:0'],
+        ]);
+
+        $newOcc = (int) $validated['current_occupancy'];
+        if ($newOcc > (int) $camp->capacity) {
+            return response()->json([
+                'message' => "Occupancy cannot exceed registered camp capacity ({$camp->capacity}). Submit a capacity request instead.",
+                'errors' => ['current_occupancy' => ["Maximum allowed occupancy is {$camp->capacity}."]],
+            ], 422);
+        }
+
+        $nextStatus = $camp->status === 'CLOSED'
+            ? 'CLOSED'
+            : ($newOcc >= (int) $camp->capacity ? 'FULL' : 'OPEN');
+
+        $camp->update([
+            'current_occupancy' => $newOcc,
+            'status' => $nextStatus,
+        ]);
+
+        return response()->json([
+            'message' => "Camp occupancy updated to {$newOcc} / {$camp->capacity}.",
+            'camp' => $this->formatCamp($camp->fresh('organization')),
+        ]);
+    }
+
+    /**
+     * Submit a shelter expansion / capacity request to Main Admin.
+     */
+    public function requestCapacity(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+
+        $validated = $request->validate([
+            'requested_capacity' => ['required', 'integer', 'min:1', 'max:5000'],
+            'reason' => ['required', 'string', 'min:5', 'max:1000'],
+        ]);
+
+        $disasterId = DisasterEvent::orderBy('id')->value('id');
+        $requestNumber = 'REQ-CAP-' . now()->format('Y') . '-' . strtoupper(Str::random(5));
+
+        $req = EmergencyRequest::create([
+            'request_number' => $requestNumber,
+            'disaster_event_id' => $disasterId,
+            'request_type' => 'shelter_expansion',
+            'description' => "Camp Capacity Expansion (+{$validated['requested_capacity']} beds) for {$camp->shelter_name}: {$validated['reason']}",
+            'location_name' => $camp->area,
+            'latitude' => $camp->latitude,
+            'longitude' => $camp->longitude,
+            'shelter_id' => $camp->shelter_id,
+            'organization_id' => $camp->organization_id,
+            'people_affected' => (int) $validated['requested_capacity'],
+            'priority' => 'high',
+            'status' => 'pending_approval',
+            'source' => 'camp_admin',
+            'requester_name' => $request->user()->name,
+            'requester_phone' => $camp->contact_phone,
+        ]);
+
+        return response()->json([
+            'message' => 'Additional capacity request submitted to Main Admin.',
+            'request' => $req,
+        ], 201);
+    }
+
+    /**
+     * Camp-scoped volunteers, camp tasks, and active attendance state.
+     */
+    public function volunteers(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+        $campId = $camp->shelter_id;
+        $volunteerIds = $this->campVolunteerIds($campId);
+
+        $activeByVol = VolunteerAttendance::where('shelter_id', $campId)
+            ->whereIn('status', ['checked_in', 'on_duty'])
+            ->get()
+            ->keyBy('volunteer_id');
+
+        $volunteers = Volunteer::with('organization')
+            ->whereIn('volunteer_id', $volunteerIds ?: [0])
+            ->orderBy('name')
+            ->get()
+            ->map(function ($v) use ($activeByVol) {
+                $activeAtt = $activeByVol->get($v->volunteer_id);
+
+                return [
+                    'volunteer_id' => $v->volunteer_id,
+                    'volunteer_code' => $v->volunteer_code ?? ('VOL-' . $v->volunteer_id),
+                    'name' => $v->name,
+                    'phone' => $v->phone,
+                    'skills' => $v->skills,
+                    'is_available' => (bool) $v->is_available,
+                    'assignment_status' => $v->assignment_status,
+                    'current_activity' => $v->current_activity,
+                    'organization_name' => $v->organization?->name,
+                    'active_attendance' => $activeAtt ? $this->verificationService->formatAttendance($activeAtt) : null,
+                ];
+            });
+
+        $tasks = VolunteerTask::with('volunteer')
+            ->where('shelter_id', $campId)
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn ($t) => [
+                'id' => $t->id,
+                'volunteer_id' => $t->volunteer_id,
+                'volunteer_name' => $t->volunteer?->name,
+                'title' => $t->title,
+                'description' => $t->description,
+                'category' => $t->category,
+                'priority' => $t->priority,
+                'status' => $t->status,
+                'due_at' => $t->due_at?->toIso8601String(),
+                'created_at' => $t->created_at?->toIso8601String(),
+            ]);
+
+        return response()->json([
+            'volunteers' => $volunteers,
+            'tasks' => $tasks,
+        ]);
+    }
+
+    /**
+     * Assign a camp-level task strictly to a volunteer linked to this camp.
+     */
+    public function storeTask(Request $request, int $volunteerId): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+        $allowedVolunteerIds = $this->campVolunteerIds($camp->shelter_id);
+
+        if (!in_array($volunteerId, $allowedVolunteerIds, true)) {
+            return response()->json([
+                'message' => 'Volunteer is not assigned to your relief camp.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'min:3', 'max:160'],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'category' => ['nullable', 'string', 'max:80'],
+            'priority' => ['nullable', 'in:low,medium,high,critical'],
+        ]);
+
+        $task = VolunteerTask::create([
+            'shelter_id' => $camp->shelter_id,
+            'volunteer_id' => $volunteerId,
+            'assigned_by' => $request->user()->id,
+            'title' => $validated['title'],
+            'description' => $validated['description'] ?? null,
+            'category' => $validated['category'] ?? 'Operations',
+            'priority' => $validated['priority'] ?? 'medium',
+            'status' => 'PENDING',
+        ]);
+
+        Volunteer::where('volunteer_id', $volunteerId)->update([
+            'current_activity' => $validated['title'],
+        ]);
+
+        return response()->json([
+            'message' => 'Camp task assigned to volunteer.',
+            'task' => $task,
+        ], 201);
+    }
+
+    /**
+     * Generate a dynamic 60-second Camp Gate QR code for multiple volunteers to scan.
+     */
+    public function generateCampQr(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+        $data = $this->verificationService->generateDynamicCampQr($camp, (int) $request->user()->id);
+
+        return response()->json([
+            'message' => 'Dynamic 60-second camp QR generated.',
+            ...$data,
+        ], 201);
+    }
+
+    /**
+     * Verify a volunteer via opaque QR token OR Volunteer ID + hashed expiring single-use PIN.
+     */
+    public function verifyIdentity(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+
+        $validated = $request->validate([
+            'method' => ['required', 'in:qr,pin'],
+            'qr_token' => ['required_if:method,qr', 'nullable', 'string', 'max:80'],
+            'volunteer_identifier' => ['required_if:method,pin', 'nullable', 'string', 'max:120'],
+            'pin' => ['required_if:method,pin', 'nullable', 'digits:6'],
+        ]);
+
+        if ($validated['method'] === 'qr') {
+            /** @var Volunteer|null $volunteer */
+            $volunteer = Volunteer::with(['organization', 'shelter'])
+                ->where('qr_token', trim((string) $validated['qr_token']))
+                ->first();
+
+            if (!$volunteer instanceof Volunteer) {
+                return response()->json(['message' => 'Invalid QR verification token.'], 422);
+            }
+        } else {
+            $identifier = trim((string) $validated['volunteer_identifier']);
+            /** @var Volunteer|null $volunteer */
+            $volunteer = Volunteer::with(['organization', 'shelter'])
+                ->whereRaw('UPPER(volunteer_code) = ?', [strtoupper($identifier)])
+                ->when(ctype_digit($identifier), fn ($q) => $q->orWhere('volunteer_id', (int) $identifier))
+                ->first();
+
+            if (!$volunteer instanceof Volunteer) {
+                return response()->json(['message' => 'Invalid Volunteer ID or PIN.'], 422);
+            }
+
+            if ($volunteer->pin_locked_until && $volunteer->pin_locked_until->isFuture()) {
+                return response()->json([
+                    'message' => 'Verification temporarily locked due to too many invalid PIN attempts. Please try again later.',
+                ], 429);
+            }
+
+            if (empty($volunteer->pin_hash) || !$volunteer->pin_expires_at || $volunteer->pin_expires_at->isPast()) {
+                return response()->json([
+                    'message' => 'PIN is missing or expired. Ask the volunteer to regenerate a fresh PIN.',
+                ], 422);
+            }
+
+            if (!Hash::check((string) $validated['pin'], (string) $volunteer->pin_hash)) {
+                $attempts = (int) $volunteer->pin_attempts + 1;
+                $updates = ['pin_attempts' => $attempts];
+                if ($attempts >= VolunteerVerificationService::MAX_PIN_ATTEMPTS) {
+                    $updates['pin_locked_until'] = now()->addMinutes(VolunteerVerificationService::LOCK_MINUTES);
+                }
+                $volunteer->update($updates);
+
+                $remaining = max(0, VolunteerVerificationService::MAX_PIN_ATTEMPTS - $attempts);
+
+                return response()->json([
+                    'message' => $remaining > 0
+                        ? "Invalid PIN. {$remaining} attempt(s) remaining before temporary lockout."
+                        : 'Too many invalid PIN attempts. Verification locked for 15 minutes.',
+                ], $remaining > 0 ? 422 : 429);
+            }
+
+            // Single-use consumption: invalidate PIN immediately upon verification
+            $volunteer->update([
+                'pin_hash' => null,
+                'pin_expires_at' => null,
+                'pin_attempts' => 0,
+                'pin_locked_until' => null,
+            ]);
+        }
+
+        if (!$this->verificationService->isVolunteerAuthorizedForCamp($volunteer, $camp)) {
+            return response()->json([
+                'message' => 'Volunteer is not authorized or assigned to this relief camp.',
+            ], 403);
+        }
+
+        $activeAttendance = VolunteerAttendance::where('volunteer_id', $volunteer->volunteer_id)
+            ->whereIn('status', ['checked_in', 'on_duty'])
+            ->first();
+
+        return response()->json([
+            'message' => 'Volunteer identity verified successfully.',
+            'volunteer' => [
+                'volunteer_id' => $volunteer->volunteer_id,
+                'volunteer_code' => $volunteer->volunteer_code ?? ('VOL-' . $volunteer->volunteer_id),
+                'name' => $volunteer->name,
+                'organization' => $volunteer->organization?->name ?? 'Unassigned',
+                'assigned_camp' => $volunteer->shelter?->shelter_name ?? $camp->shelter_name,
+                'assignment_status' => $volunteer->assignment_status,
+                'is_available' => (bool) $volunteer->is_available,
+            ],
+            'verification_method' => $validated['method'],
+            'active_attendance' => $activeAttendance ? $this->verificationService->formatAttendance($activeAttendance) : null,
+        ]);
+    }
+
+    /**
+     * Camp-scoped attendance history and currently checked-in volunteers.
+     */
+    public function attendanceIndex(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+
+        $records = VolunteerAttendance::with(['volunteer.organization', 'shelter'])
+            ->where('shelter_id', $camp->shelter_id)
+            ->orderByDesc('check_in_at')
+            ->orderByDesc('id')
+            ->get()
+            ->map(function ($a) {
+                /** @var VolunteerAttendance $a */
+                return $this->verificationService->formatAttendance($a);
+            })
+            ->values();
+
+        return response()->json([
+            'active_check_ins' => $records->filter(fn ($a) => in_array($a['status'], ['checked_in', 'on_duty'], true))->values(),
+            'history' => $records,
+        ]);
+    }
+
+    /**
+     * Confirm volunteer check-in at this assigned camp (preventing duplicate active check-ins).
+     */
+    public function checkIn(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+
+        $validated = $request->validate([
+            'volunteer_id' => ['required', 'integer', 'exists:volunteers,volunteer_id'],
+            'verification_method' => ['required', 'in:qr,pin'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $volunteer = Volunteer::findOrFail((int) $validated['volunteer_id']);
+        if (!$this->verificationService->isVolunteerAuthorizedForCamp($volunteer, $camp)) {
+            return response()->json(['message' => 'Volunteer is not authorized for this relief camp.'], 403);
+        }
+
+        $duplicateActive = VolunteerAttendance::where('volunteer_id', $volunteer->volunteer_id)
+            ->whereIn('status', ['checked_in', 'on_duty'])
+            ->exists();
+
+        if ($duplicateActive) {
+            return response()->json([
+                'message' => 'Volunteer already has an active check-in session. Check out before starting a new check-in.',
+            ], 409);
+        }
+
+        $attendance = VolunteerAttendance::create([
+            'volunteer_id' => $volunteer->volunteer_id,
+            'shelter_id' => $camp->shelter_id,
+            'verified_by_user_id' => $request->user()->id,
+            'verification_method' => $validated['verification_method'],
+            'status' => 'checked_in',
+            'check_in_at' => now(),
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        return response()->json([
+            'message' => "Volunteer {$volunteer->name} checked into {$camp->shelter_name}.",
+            'attendance' => $this->verificationService->formatAttendance($attendance),
+        ], 201);
+    }
+
+    /**
+     * Record duty start time separately from check-in time.
+     */
+    public function startDuty(Request $request, int $id): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+        $attendance = VolunteerAttendance::find($id);
+
+        if (!$attendance || (int) $attendance->shelter_id !== (int) $camp->shelter_id) {
+            return response()->json(['message' => 'Attendance record not found for your camp.'], 404);
+        }
+
+        if ($attendance->status !== 'checked_in') {
+            return response()->json(['message' => "Cannot start duty from '{$attendance->status}' state."], 422);
+        }
+
+        $attendance->update([
+            'status' => 'on_duty',
+            'duty_started_at' => now(),
+        ]);
+
+        return response()->json([
+            'message' => 'Volunteer duty start time recorded.',
+            'attendance' => $this->verificationService->formatAttendance($attendance->fresh()),
+        ]);
+    }
+
+    /**
+     * Record check-out time and compute completed duty duration cleanly.
+     */
+    public function checkOut(Request $request, int $id): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+        $attendance = VolunteerAttendance::find($id);
+
+        if (!$attendance || (int) $attendance->shelter_id !== (int) $camp->shelter_id) {
+            return response()->json(['message' => 'Attendance record not found for your camp.'], 404);
+        }
+
+        if (!in_array($attendance->status, ['checked_in', 'on_duty'], true)) {
+            return response()->json(['message' => 'Volunteer is already checked out.'], 422);
+        }
+
+        $checkOutAt = now();
+        $dutyAnchor = $attendance->duty_started_at ?? $attendance->check_in_at;
+        $durationMinutes = max(0, (int) $dutyAnchor->diffInMinutes($checkOutAt));
+
+        $attendance->update([
+            'status' => 'checked_out',
+            'check_out_at' => $checkOutAt,
+            'duty_duration_minutes' => $durationMinutes,
+        ]);
+
+        return response()->json([
+            'message' => 'Volunteer checked out and duty duration calculated.',
+            'attendance' => $this->verificationService->formatAttendance($attendance->fresh()),
+        ]);
+    }
+
+    /**
+     * Read-only camp resource stock and consumption movements for assigned camp ONLY.
+     */
+    public function resources(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+        $campId = $camp->shelter_id;
+
+        $inventories = CampInventory::with('resource')
+            ->where('shelter_id', $campId)
+            ->orderBy('quantity')
+            ->get()
+            ->map(fn ($inv) => [
+                'id' => $inv->id,
+                'resource_id' => $inv->resource_id,
+                'item_name' => $inv->resource?->item_name ?? ("Resource #{$inv->resource_id}"),
+                'category' => $inv->resource?->category ?? 'supplies',
+                'unit' => $inv->resource?->unit ?? 'units',
+                'quantity' => (int) $inv->quantity,
+                'is_low_stock' => (int) $inv->quantity <= self::LOW_STOCK_THRESHOLD,
+                'updated_at' => $inv->updated_at?->toIso8601String(),
+            ]);
+
+        $movements = CampInventoryMovement::with(['resource', 'user'])
+            ->where('shelter_id', $campId)
+            ->orderByDesc('id')
+            ->limit(25)
+            ->get()
+            ->map(fn ($m) => [
+                'id' => $m->id,
+                'item_name' => $m->resource?->item_name ?? ("Resource #{$m->resource_id}"),
+                'movement_type' => $m->movement_type,
+                'quantity' => (int) $m->quantity,
+                'notes' => $m->notes,
+                'recorded_by' => $m->user?->name ?? 'Camp Staff',
+                'created_at' => $m->created_at?->toIso8601String(),
+            ]);
+
+        $availableCatalog = Resource::when(
+            $camp->organization_id,
+            fn ($q) => $q->where('organization_id', $camp->organization_id)->orWhereNull('organization_id')
+        )->orderBy('item_name')->get(['resource_id', 'item_name', 'category', 'unit', 'quantity_available']);
+
+        return response()->json([
+            'inventories' => $inventories,
+            'movements' => $movements,
+            'catalog' => $availableCatalog,
+        ]);
+    }
+
+    /**
+     * View supply requests submitted by this assigned camp ONLY.
+     */
+    public function supplyRequests(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+
+        $requests = SupplyRequest::with(['items.resource', 'requester', 'reviewer'])
+            ->where('shelter_id', $camp->shelter_id)
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn ($sr) => [
+                'id' => $sr->id,
+                'status' => $sr->status,
+                'rejection_reason' => $sr->rejection_reason,
+                'requested_by' => $sr->requester?->name,
+                'reviewed_by' => $sr->reviewer?->name,
+                'created_at' => $sr->created_at?->toIso8601String(),
+                'items' => $sr->items->map(fn ($it) => [
+                    'id' => $it->id,
+                    'resource_id' => $it->resource_id,
+                    'item_name' => $it->resource?->item_name ?? ("Resource #{$it->resource_id}"),
+                    'category' => $it->resource?->category,
+                    'unit' => $it->resource?->unit,
+                    'requested_quantity' => (int) $it->requested_quantity,
+                    'approved_quantity' => $it->approved_quantity !== null ? (int) $it->approved_quantity : null,
+                    'urgency' => $it->urgency,
+                    'reason' => $it->reason,
+                ])->values(),
+            ]);
+
+        $catalog = Resource::when(
+            $camp->organization_id,
+            fn ($q) => $q->where('organization_id', $camp->organization_id)->orWhereNull('organization_id')
+        )->orderBy('item_name')->get(['resource_id', 'item_name', 'category', 'unit', 'quantity_available']);
+
+        return response()->json([
+            'supply_requests' => $requests,
+            'catalog' => $catalog,
+        ]);
+    }
+
+    /**
+     * Submit a camp resource request (Camp Admin cannot self-approve).
+     */
+    public function storeSupplyRequest(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+
+        $validated = $request->validate([
+            'resource_id' => ['required', 'integer', 'exists:resources,resource_id'],
+            'requested_quantity' => ['required', 'integer', 'min:1', 'max:50000'],
+            'urgency' => ['required', 'in:low,medium,high,critical'],
+            'reason' => ['required', 'string', 'min:4', 'max:500'],
+        ]);
+
+        $created = DB::transaction(function () use ($camp, $request, $validated) {
+            $sr = SupplyRequest::create([
+                'shelter_id' => $camp->shelter_id,
+                'requested_by' => $request->user()->id,
+                'reviewed_by' => null,
+                'status' => 'PENDING_REVIEW',
+            ]);
+
+            SupplyRequestItem::create([
+                'supply_request_id' => $sr->id,
+                'resource_id' => (int) $validated['resource_id'],
+                'requested_quantity' => (int) $validated['requested_quantity'],
+                'approved_quantity' => null,
+                'urgency' => $validated['urgency'],
+                'reason' => $validated['reason'],
+            ]);
+
+            return $sr->fresh(['items.resource']);
+        });
+
+        return response()->json([
+            'message' => 'Resource request submitted to Organization / Main Admin.',
+            'supply_request' => $created,
+        ], 201);
+    }
+
+    /**
+     * Read-only SOS Monitoring scoped to requests relevant to the assigned camp area/org/proximity.
+     */
+    public function sosMonitoring(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+        $relevant = $this->fetchRelevantSosCollection($camp);
+
+        $severity = strtolower((string) $request->query('severity', ''));
+        $status = strtolower((string) $request->query('status', ''));
+
+        if ($severity !== '') {
+            $relevant = $relevant->filter(fn ($r) => strtolower((string) $r['priority']) === $severity);
+        }
+        if ($status !== '') {
+            $relevant = $relevant->filter(function ($r) use ($status) {
+                $st = strtolower((string) $r['status']);
+                if ($status === 'completed') {
+                    return in_array($st, ['resolved', 'fulfilled', 'completed'], true);
+                }
+                if ($status === 'pending') {
+                    return in_array($st, ['pending', 'submitted', 'pending_approval'], true);
+                }
+                return $st === $status;
+            });
+        }
+
+        return response()->json([
+            'camp' => $this->formatCamp($camp),
+            'sos_requests' => $relevant->values(),
+            'recommendations' => CampRecommendation::with('emergencyRequest')
+                ->where('shelter_id', $camp->shelter_id)
+                ->orderByDesc('id')
+                ->get(),
+        ]);
+    }
+
+    /**
+     * Camp-scoped interactive map data (actual coordinates only; never fabricates coordinates).
+     */
+    public function mapData(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+        $relevantSos = $this->fetchRelevantSosCollection($camp)
+            ->filter(fn ($r) => $this->hasValidCoords($r['latitude'], $r['longitude']))
+            ->values();
+
+        // Other authorized open camps/shelters (same organization or nearby public open status only)
+        $otherCamps = Shelter::where('shelter_id', '!=', $camp->shelter_id)
+            ->where(function ($q) use ($camp) {
+                if ($camp->organization_id) {
+                    $q->where('organization_id', $camp->organization_id);
+                }
+                $q->orWhere('status', 'OPEN');
+            })
+            ->whereNotNull('latitude')
+            ->whereNotNull('longitude')
+            ->get()
+            ->map(fn ($s) => [
+                'shelter_id' => $s->shelter_id,
+                'shelter_name' => $s->shelter_name,
+                'camp_type' => $s->camp_type ?? 'shelter',
+                'area' => $s->area,
+                'latitude' => (float) $s->latitude,
+                'longitude' => (float) $s->longitude,
+                'capacity' => (int) $s->capacity,
+                'current_occupancy' => (int) $s->current_occupancy,
+                'available_capacity' => max(0, (int) $s->capacity - (int) $s->current_occupancy),
+                'status' => $s->status,
+            ])->values();
+
+        // ONLY camp-assigned volunteers who voluntarily shared GPS location
+        $campVolIds = $this->campVolunteerIds($camp->shelter_id);
+        $volunteers = Volunteer::whereIn('volunteer_id', $campVolIds ?: [0])
+            ->whereNotNull('location_shared_at')
+            ->whereNotNull('current_latitude')
+            ->whereNotNull('current_longitude')
+            ->get()
+            ->map(fn ($v) => [
+                'volunteer_id' => $v->volunteer_id,
+                'volunteer_code' => $v->volunteer_code ?? ('VOL-' . $v->volunteer_id),
+                'name' => $v->name,
+                'assignment_status' => $v->assignment_status,
+                'latitude' => (float) $v->current_latitude,
+                'longitude' => (float) $v->current_longitude,
+                'location_shared_at' => $v->location_shared_at?->toIso8601String(),
+            ])->values();
+
+        return response()->json([
+            'assigned_camp' => $this->formatCamp($camp),
+            'sos_requests' => $relevantSos,
+            'nearby_camps' => $otherCamps,
+            'volunteers' => $volunteers,
+            'recommendations' => CampRecommendation::where('shelter_id', $camp->shelter_id)
+                ->orderByDesc('id')
+                ->get(),
+        ]);
+    }
+
+    /**
+     * Camp Admin recommends their assigned camp for a relevant SOS request (sent to Main Admin).
+     */
+    public function recommendSos(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+
+        $validated = $request->validate([
+            'emergency_request_id' => ['required', 'integer', 'exists:emergency_requests,id'],
+            'recommendation_note' => ['required', 'string', 'min:4', 'max:500'],
+        ]);
+
+        $relevantIds = $this->fetchRelevantSosCollection($camp)->pluck('id')->all();
+        $reqId = (int) $validated['emergency_request_id'];
+
+        if (!in_array($reqId, $relevantIds, true)) {
+            return response()->json([
+                'message' => 'This SOS request is outside your assigned camp coordination scope.',
+            ], 403);
+        }
+
+        $sos = EmergencyRequest::findOrFail($reqId);
+        $distanceKm = null;
+        if ($this->hasValidCoords($camp->latitude, $camp->longitude) && $this->hasValidCoords($sos->latitude, $sos->longitude)) {
+            $distanceKm = GeoDistance::haversineKm(
+                (float) $camp->latitude,
+                (float) $camp->longitude,
+                (float) $sos->latitude,
+                (float) $sos->longitude
+            );
+        }
+
+        $available = max(0, (int) $camp->capacity - (int) $camp->current_occupancy);
+        $rec = CampRecommendation::create([
+            'shelter_id' => $camp->shelter_id,
+            'emergency_request_id' => $sos->id,
+            'recommended_by_user_id' => $request->user()->id,
+            'recommendation_note' => $validated['recommendation_note'],
+            'recommended_capacity_available' => $available,
+            'distance_km' => $distanceKm,
+            'status' => 'pending_admin_review',
+        ]);
+
+        return response()->json([
+            'message' => 'Camp assistance recommendation sent to Main Admin.',
+            'recommendation' => $rec,
+        ], 201);
+    }
+
+    /**
+     * Recent activities strictly scoped to this camp.
+     */
+    public function activities(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+
+        return response()->json([
+            'activities' => $this->buildCampActivityFeed($camp),
+        ]);
+    }
+
+    private function campVolunteerIds(int $shelterId): array
+    {
+        $direct = Volunteer::where('shelter_id', $shelterId)->pluck('volunteer_id')->all();
+        $assigned = VolunteerAssignment::where('shelter_id', $shelterId)
+            ->where('assignment_type', 'relief_camp')
+            ->whereIn('status', ['assigned', 'accepted', 'in_progress'])
+            ->pluck('volunteer_id')
+            ->all();
+
+        return array_values(array_unique(array_merge($direct, $assigned)));
+    }
+
+    private function fetchRelevantSosCollection(Shelter $camp)
+    {
+        $area = strtolower(trim((string) $camp->area));
+        $campLat = $this->hasValidCoords($camp->latitude, $camp->longitude) ? (float) $camp->latitude : null;
+        $campLng = $campLat !== null ? (float) $camp->longitude : null;
+
+        return EmergencyRequest::with('disasterEvent')
+            ->whereNotIn('request_type', ['shelter_expansion', 'new_shelter_request'])
+            ->orderByDesc('id')
+            ->get()
+            ->map(function ($r) use ($camp, $area, $campLat, $campLng) {
+                if (stripos((string) $r->request_type, 'Shelter') !== false && (string) $r->status === 'pending_approval') {
+                    return null;
+                }
+                $distanceKm = null;
+                if ($campLat !== null && $this->hasValidCoords($r->latitude, $r->longitude)) {
+                    $distanceKm = GeoDistance::haversineKm(
+                        $campLat,
+                        $campLng,
+                        (float) $r->latitude,
+                        (float) $r->longitude
+                    );
+                }
+
+                $matchesCamp = (int) $r->shelter_id === (int) $camp->shelter_id;
+                $matchesOrg = $camp->organization_id && (int) $r->organization_id === (int) $camp->organization_id;
+                $matchesArea = $area !== '' && str_contains(strtolower((string) $r->location_name), $area);
+                $isNearby = $distanceKm !== null && $distanceKm <= self::NEARBY_RADIUS_KM;
+
+                if (!$matchesCamp && !$matchesOrg && !$matchesArea && !$isNearby) {
+                    return null;
+                }
+
+                return [
+                    'id' => $r->id,
+                    'request_number' => $r->request_number,
+                    'requester_name' => $r->requester_name,
+                    'requester_phone' => $matchesCamp ? $r->requester_phone : null,
+                    'disaster_type' => $r->disasterEvent?->type ?? $r->request_type,
+                    'request_type' => $r->request_type,
+                    'description' => $r->description,
+                    'location_name' => $r->location_name,
+                    'latitude' => $r->latitude !== null ? (float) $r->latitude : null,
+                    'longitude' => $r->longitude !== null ? (float) $r->longitude : null,
+                    'distance_km' => $distanceKm,
+                    'priority' => $r->priority,
+                    'people_affected' => (int) ($r->people_affected ?? 1),
+                    'status' => $r->status,
+                    'shelter_id' => $r->shelter_id,
+                    'created_at' => $r->created_at?->toIso8601String(),
+                ];
+            })
+            ->filter()
+            ->values();
+    }
+
+    private function buildCampActivityFeed(Shelter $camp): array
+    {
+        $campId = $camp->shelter_id;
+        $items = [];
+
+        foreach (VolunteerAttendance::with('volunteer')->where('shelter_id', $campId)->orderByDesc('id')->limit(15)->get() as $att) {
+            $items[] = [
+                'id' => 'att-' . $att->id,
+                'category' => 'attendance',
+                'summary' => "{$att->volunteer?->name}: status {$att->status} via {$att->verification_method}.",
+                'timestamp' => ($att->check_out_at ?? $att->duty_started_at ?? $att->check_in_at)?->toIso8601String(),
+            ];
+        }
+
+        foreach (VolunteerTask::with('volunteer')->where('shelter_id', $campId)->orderByDesc('id')->limit(15)->get() as $t) {
+            $items[] = [
+                'id' => 'task-' . $t->id,
+                'category' => 'volunteer_task',
+                'summary' => "Task '{$t->title}' assigned to {$t->volunteer?->name} ({$t->status}).",
+                'timestamp' => ($t->updated_at ?? $t->created_at)?->toIso8601String(),
+            ];
+        }
+
+        foreach (SupplyRequest::with('items.resource')->where('shelter_id', $campId)->orderByDesc('id')->limit(10)->get() as $sr) {
+            $firstItem = $sr->items->first();
+            $label = $firstItem ? "{$firstItem->requested_quantity}x {$firstItem->resource?->item_name}" : "Request #{$sr->id}";
+            $items[] = [
+                'id' => 'sr-' . $sr->id,
+                'category' => 'supply_request',
+                'summary' => "Supply request ({$label}) status: {$sr->status}.",
+                'timestamp' => ($sr->updated_at ?? $sr->created_at)?->toIso8601String(),
+            ];
+        }
+
+        foreach (CampInventoryMovement::with('resource')->where('shelter_id', $campId)->orderByDesc('id')->limit(10)->get() as $m) {
+            $items[] = [
+                'id' => 'mov-' . $m->id,
+                'category' => 'inventory',
+                'summary' => "Stock {$m->movement_type}: {$m->quantity}x {$m->resource?->item_name}.",
+                'timestamp' => $m->created_at?->toIso8601String(),
+            ];
+        }
+
+        foreach (CampRecommendation::with('emergencyRequest')->where('shelter_id', $campId)->orderByDesc('id')->limit(10)->get() as $rec) {
+            $items[] = [
+                'id' => 'rec-' . $rec->id,
+                'category' => 'recommendation',
+                'summary' => "Recommended camp for {$rec->emergencyRequest?->request_number} ({$rec->status}).",
+                'timestamp' => $rec->created_at?->toIso8601String(),
+            ];
+        }
+
+        usort($items, function ($a, $b) {
+            $ta = $a['timestamp'] ? Carbon::parse($a['timestamp'])->getTimestamp() : 0;
+            $tb = $b['timestamp'] ? Carbon::parse($b['timestamp'])->getTimestamp() : 0;
+
+            return $tb <=> $ta;
+        });
+
+        return array_slice($items, 0, 50);
+    }
+
+    private function formatCamp(Shelter $camp): array
+    {
+        $cap = max(1, (int) $camp->capacity);
+        $occ = (int) $camp->current_occupancy;
+
+        return [
+            'shelter_id' => $camp->shelter_id,
+            'shelter_name' => $camp->shelter_name,
+            'camp_type' => $camp->camp_type ?? 'shelter',
+            'area' => $camp->area,
+            'address' => $camp->address,
+            'latitude' => $camp->latitude !== null ? (float) $camp->latitude : null,
+            'longitude' => $camp->longitude !== null ? (float) $camp->longitude : null,
+            'capacity' => (int) $camp->capacity,
+            'current_occupancy' => $occ,
+            'available_capacity' => max(0, (int) $camp->capacity - $occ),
+            'occupancy_percent' => min(100, (int) round(($occ / $cap) * 100)),
+            'status' => $camp->status,
+            'has_food' => (bool) ($camp->has_food ?? true),
+            'has_water' => (bool) ($camp->has_water ?? true),
+            'has_medical' => (bool) ($camp->has_medical ?? false),
+            'contact_person' => $camp->contact_person,
+            'contact_phone' => $camp->contact_phone,
+            'organization_id' => $camp->organization_id,
+            'organization_name' => $camp->organization?->name,
+        ];
+    }
+
+    private function hasValidCoords(mixed $lat, mixed $lng): bool
+    {
+        return $lat !== null && $lng !== null && is_numeric($lat) && is_numeric($lng)
+            && (float) $lat >= -90 && (float) $lat <= 90
+            && (float) $lng >= -180 && (float) $lng <= 180;
+    }
+}

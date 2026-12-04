@@ -424,10 +424,10 @@ class VolunteerAssignmentController extends Controller
     private function requireVolunteer(Request $request): Volunteer|JsonResponse
     {
         $user = $request->user();
-        if (!$user || (!$user->isVolunteer() && !$user->volunteer)) {
+        $volunteer = $user ? $user->resolveVolunteer() : null;
+        if (!$user || (!$user->isVolunteer() && !$volunteer)) {
             return $this->errorResponse('Volunteer access required.', 403);
         }
-        $volunteer = $user->volunteer;
         if (!$volunteer) {
             return $this->errorResponse('Volunteer profile not found.', 404);
         }

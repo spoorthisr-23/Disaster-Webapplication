@@ -85,4 +85,21 @@ class User extends Authenticatable
     {
         return $this->hasOne(Volunteer::class, 'user_id', 'id');
     }
+
+    /**
+     * Resolve volunteer record via user_id relation or legacy users.volunteer_id column.
+     */
+    public function resolveVolunteer(): ?Volunteer
+    {
+        if ($this->relationLoaded('volunteer') && $this->volunteer) {
+            return $this->volunteer;
+        }
+
+        $linked = $this->volunteer()->first();
+        if ($linked) {
+            return $linked;
+        }
+
+        return $this->volunteer_id ? Volunteer::find($this->volunteer_id) : null;
+    }
 }
