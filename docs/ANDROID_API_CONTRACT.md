@@ -433,7 +433,10 @@ Android P2P messages (Bluetooth / Wi-Fi Direct / Google Nearby Connections) are 
 ### 4.9 Dynamic 60-Second Camp QR Volunteer Check-In (`Bearer` Required)
 Camp Admins generate a rotating 60-second Camp QR (`CQR-...`, stored hashed in `camp_qr_sessions`). Multiple authorized volunteers may scan the same QR within its 60-second window (once per volunteer):
 - **`POST /api/volunteer/camp-qr/preview`** Request: `{ "qr_token": "CQR-..." }` -> `200 OK` with `{ "camp": { shelter_id, shelter_name, area, address, status, organization_name }, "expires_at", "remaining_seconds", "volunteer": { volunteer_id, volunteer_code, name, organization_name } }`. Returns `403` if volunteer is not assigned/authorized for the camp, `409` if already used or already checked in, `422` if expired/invalid/revoked, `429` if rate-limited (`15/min`).
-- **`POST /api/volunteer/camp-qr/check-in`** Request: `{ "qr_token": "CQR-..." }` -> `201 Created` with `{ "attendance": { id, volunteer_id, shelter_id, camp_name, verification_method: "camp_qr", status: "checked_in", check_in_at, ... }, "camp": { ... } }`.
+- **`POST /api/volunteer/camp-qr/check-in`** Request: `{ "qr_token": "CQR-...", "start_duty": false }` -> `201 Created` with `{ "attendance": { id, volunteer_id, shelter_id, camp_name, verification_method: "camp_qr", status: "checked_in" | "on_duty", check_in_at, duty_started_at, ... }, "camp": { ... } }`.
+- **`POST /api/volunteer/attendance/start-duty`** -> `200 OK`: Transitions the volunteer's active `checked_in` shift to `on_duty` with server `duty_started_at`.
+- **`POST /api/volunteer/attendance/check-out`** -> `200 OK`: Ends the volunteer's active shift (`checked_out`), records `check_out_at`, and calculates `duty_duration_minutes`.
+- **`GET /api/volunteer/attendance`** -> `200 OK`: Returns `active_attendance` and complete `records` history (`check_in_at`, `duty_started_at`, `check_out_at`, `duty_duration_formatted`).
 
 ---
 

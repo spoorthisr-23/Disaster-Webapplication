@@ -137,6 +137,8 @@ Route::prefix('volunteer')->group(function () {
         Route::get('/qr-pin', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'qrPinStatus']);
         Route::post('/pin/regenerate', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'regeneratePin']);
         Route::get('/attendance', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'attendance']);
+        Route::post('/attendance/start-duty', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'startDuty']);
+        Route::post('/attendance/check-out', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'checkOut']);
         Route::post('/camp-qr/preview', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'previewCampQr'])
             ->middleware('throttle:volunteer-camp-qr');
         Route::post('/camp-qr/check-in', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'confirmCampQrCheckIn'])

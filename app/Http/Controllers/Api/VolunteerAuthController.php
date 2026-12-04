@@ -490,11 +490,13 @@ class VolunteerAuthController extends Controller
 
         $validated = $request->validate([
             'qr_token' => 'required|string|max:120',
+            'start_duty' => 'nullable|boolean',
         ]);
 
         $result = $this->verificationService->confirmDynamicCampQrCheckIn(
             $volunteer,
-            (string) $validated['qr_token']
+            (string) $validated['qr_token'],
+            (bool) ($validated['start_duty'] ?? false)
         );
 
         if (! $result['ok']) {
@@ -505,6 +507,62 @@ class VolunteerAuthController extends Controller
             'attendance' => $result['attendance'],
             'camp' => $result['camp'],
         ], 'Checked into camp successfully.', 201);
+    }
+
+    /**
+     * Allow an authenticated volunteer to transition their active check-in to on-duty.
+     */
+    public function startDuty(Request $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $active = VolunteerAttendance::where('volunteer_id', $volunteer->volunteer_id)
+            ->whereIn('status', ['checked_in', 'on_duty'])
+            ->latest('id')
+            ->first();
+
+        if (! $active) {
+            return $this->errorResponse('No active camp check-in found. Scan the camp QR or check in first.', 404);
+        }
+
+        if ($active->status !== 'checked_in') {
+            return $this->errorResponse('Your duty shift has already started.', 422);
+        }
+
+        $updated = $this->verificationService->startDutyForAttendance($active);
+
+        return $this->successResponse([
+            'attendance' => $this->verificationService->formatAttendance($updated),
+        ], 'Duty start time recorded.');
+    }
+
+    /**
+     * Allow an authenticated volunteer to end their active duty shift (check-out) via Android/portal.
+     */
+    public function checkOut(Request $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $active = VolunteerAttendance::where('volunteer_id', $volunteer->volunteer_id)
+            ->whereIn('status', ['checked_in', 'on_duty'])
+            ->latest('id')
+            ->first();
+
+        if (! $active) {
+            return $this->errorResponse('No active camp check-in or duty shift to check out.', 404);
+        }
+
+        $updated = $this->verificationService->checkOutAttendance($active);
+
+        return $this->successResponse([
+            'attendance' => $this->verificationService->formatAttendance($updated),
+        ], 'Ended duty and recorded check-out time.');
     }
 
     private function findVolunteerAccountByIdentifier(string $identifier): ?User

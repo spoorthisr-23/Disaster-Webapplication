@@ -454,8 +454,13 @@ class CampAdminController extends Controller
             })
             ->values();
 
+        $activeCheckIns = $records->filter(fn ($a) => in_array($a['status'], ['checked_in', 'on_duty'], true))->values();
+
         return response()->json([
-            'active_check_ins' => $records->filter(fn ($a) => in_array($a['status'], ['checked_in', 'on_duty'], true))->values(),
+            'active_check_ins' => $activeCheckIns,
+            'on_duty_count' => $activeCheckIns->where('status', 'on_duty')->count(),
+            'checked_in_count' => $activeCheckIns->where('status', 'checked_in')->count(),
+            'latest_verified_scan' => $activeCheckIns->first(),
             'history' => $records,
         ]);
     }
@@ -470,6 +475,7 @@ class CampAdminController extends Controller
         $validated = $request->validate([
             'volunteer_id' => ['required', 'integer', 'exists:volunteers,volunteer_id'],
             'verification_method' => ['required', 'in:qr,pin'],
+            'start_duty' => ['nullable', 'boolean'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -488,18 +494,23 @@ class CampAdminController extends Controller
             ], 409);
         }
 
+        $startDuty = (bool) ($validated['start_duty'] ?? false);
+        $now = now();
         $attendance = VolunteerAttendance::create([
             'volunteer_id' => $volunteer->volunteer_id,
             'shelter_id' => $camp->shelter_id,
             'verified_by_user_id' => $request->user()->id,
             'verification_method' => $validated['verification_method'],
-            'status' => 'checked_in',
-            'check_in_at' => now(),
+            'status' => $startDuty ? 'on_duty' : 'checked_in',
+            'check_in_at' => $now,
+            'duty_started_at' => $startDuty ? $now : null,
             'notes' => $validated['notes'] ?? null,
         ]);
 
         return response()->json([
-            'message' => "Volunteer {$volunteer->name} checked into {$camp->shelter_name}.",
+            'message' => $startDuty
+                ? "Volunteer {$volunteer->name} checked in and started duty at {$camp->shelter_name}."
+                : "Volunteer {$volunteer->name} checked into {$camp->shelter_name}.",
             'attendance' => $this->verificationService->formatAttendance($attendance),
         ], 201);
     }
@@ -520,14 +531,11 @@ class CampAdminController extends Controller
             return response()->json(['message' => "Cannot start duty from '{$attendance->status}' state."], 422);
         }
 
-        $attendance->update([
-            'status' => 'on_duty',
-            'duty_started_at' => now(),
-        ]);
+        $updated = $this->verificationService->startDutyForAttendance($attendance);
 
         return response()->json([
             'message' => 'Volunteer duty start time recorded.',
-            'attendance' => $this->verificationService->formatAttendance($attendance->fresh()),
+            'attendance' => $this->verificationService->formatAttendance($updated),
         ]);
     }
 
@@ -547,19 +555,11 @@ class CampAdminController extends Controller
             return response()->json(['message' => 'Volunteer is already checked out.'], 422);
         }
 
-        $checkOutAt = now();
-        $dutyAnchor = $attendance->duty_started_at ?? $attendance->check_in_at;
-        $durationMinutes = max(0, (int) $dutyAnchor->diffInMinutes($checkOutAt));
-
-        $attendance->update([
-            'status' => 'checked_out',
-            'check_out_at' => $checkOutAt,
-            'duty_duration_minutes' => $durationMinutes,
-        ]);
+        $updated = $this->verificationService->checkOutAttendance($attendance);
 
         return response()->json([
             'message' => 'Volunteer checked out and duty duration calculated.',
-            'attendance' => $this->verificationService->formatAttendance($attendance->fresh()),
+            'attendance' => $this->verificationService->formatAttendance($updated),
         ]);
     }
 

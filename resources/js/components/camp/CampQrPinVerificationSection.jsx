@@ -17,8 +17,15 @@ export function CampQrPinVerificationSection() {
   const [campQrSecondsLeft, setCampQrSecondsLeft] = useState(0);
   const [campQrLoading, setCampQrLoading] = useState(false);
 
-  const [attendance, setAttendance] = useState({ active_check_ins: [], history: [] });
+  const [attendance, setAttendance] = useState({
+    active_check_ins: [],
+    on_duty_count: 0,
+    checked_in_count: 0,
+    latest_verified_scan: null,
+    history: [],
+  });
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
 
@@ -37,21 +44,34 @@ export function CampQrPinVerificationSection() {
     }
   }, []);
 
-  const loadAttendance = useCallback(async () => {
-    setLoading(true);
+  const loadAttendance = useCallback(async (silent = false) => {
+    if (silent) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
     try {
       const res = await api.campAdminAttendance();
       setAttendance(res);
     } catch (err) {
-      setError(err.message || 'Failed to load camp attendance.');
+      if (!silent) {
+        setError(err.message || 'Failed to load camp attendance.');
+      }
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
     loadAttendance();
     generateCampGateQr();
+
+    const poll = setInterval(() => {
+      loadAttendance(true);
+    }, 8000);
+
+    return () => clearInterval(poll);
   }, [loadAttendance, generateCampGateQr]);
 
   useEffect(() => {
@@ -102,7 +122,7 @@ export function CampQrPinVerificationSection() {
     }
   };
 
-  const handleConfirmCheckIn = async () => {
+  const handleConfirmCheckIn = async (startDuty = false) => {
     if (!verifiedData?.volunteer) return;
     setError(null);
     setSuccess(null);
@@ -110,11 +130,12 @@ export function CampQrPinVerificationSection() {
       const res = await api.campAdminCheckIn({
         volunteer_id: verifiedData.volunteer.volunteer_id,
         verification_method: verifiedData.verification_method,
+        start_duty: startDuty,
       });
       setSuccess(res.message);
       setVerifiedData(null);
       setQrTokenInput('');
-      await loadAttendance();
+      await loadAttendance(true);
     } catch (err) {
       setError(err.message || 'Check-in failed.');
     }
@@ -126,7 +147,7 @@ export function CampQrPinVerificationSection() {
     try {
       const res = await api.campAdminStartDuty(id);
       setSuccess(res.message);
-      await loadAttendance();
+      await loadAttendance(true);
     } catch (err) {
       setError(err.message || 'Unable to start duty.');
     }
@@ -138,7 +159,7 @@ export function CampQrPinVerificationSection() {
     try {
       const res = await api.campAdminCheckOut(id);
       setSuccess(res.message);
-      await loadAttendance();
+      await loadAttendance(true);
     } catch (err) {
       setError(err.message || 'Unable to check out.');
     }
@@ -299,24 +320,58 @@ export function CampQrPinVerificationSection() {
               </div>
               {verifiedData.active_attendance ? (
                 <p className="p-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
-                  Already checked in ({verifiedData.active_attendance.status_label}). Check out the active shift first.
+                  Already checked in ({verifiedData.active_attendance.status_label}). End active duty shift first.
                 </p>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleConfirmCheckIn}
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  Confirm Camp Check-In
-                </button>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmCheckIn(true)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+                  >
+                    <Play className="w-4 h-4" />
+                    Start Duty (Check-In)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmCheckIn(false)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 font-bold cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    Check-In Only
+                  </button>
+                </div>
               )}
+            </div>
+          ) : attendance.latest_verified_scan ? (
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-blue-700 font-bold">
+                  <ShieldCheck className="w-4 h-4" />
+                  Latest Verified Camp Arrival
+                </span>
+                <StatusBadge
+                  status={attendance.latest_verified_scan.status === 'on_duty' ? 'in_progress' : 'assigned'}
+                  label={attendance.latest_verified_scan.status_label}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-slate-50 border border-[#D8DEE8]">
+                <p><strong>Volunteer:</strong> {attendance.latest_verified_scan.volunteer_name}</p>
+                <p><strong>ID:</strong> {attendance.latest_verified_scan.volunteer_code}</p>
+                <p><strong>Organization:</strong> {attendance.latest_verified_scan.organization_name}</p>
+                <p><strong>Verification:</strong> {attendance.latest_verified_scan.verification_label || attendance.latest_verified_scan.verification_method?.toUpperCase()}</p>
+                <p><strong>Check-In:</strong> {attendance.latest_verified_scan.check_in_at ? new Date(attendance.latest_verified_scan.check_in_at).toLocaleTimeString() : '—'}</p>
+                <p><strong>Elapsed:</strong> {attendance.latest_verified_scan.elapsed_formatted || '0m'}</p>
+              </div>
+              <p className="text-[11px] text-[#5B6475]">
+                Or enter a volunteer&apos;s `VQR-...` token / 6-digit PIN on the left to verify another arrival.
+              </p>
             </div>
           ) : (
             <div className="h-full flex flex-col items-center justify-center text-center py-6">
               <ShieldCheck className="w-8 h-8 text-slate-300 mb-2" />
               <p className="text-sm font-bold text-[#172033]">Awaiting Verification</p>
-              <p className="text-xs text-[#5B6475] mt-1">Scan a volunteer QR code or enter their one-time PIN to display authorized details.</p>
+              <p className="text-xs text-[#5B6475] mt-1">Have volunteers scan the 60s Camp Gate QR on Android, or enter their QR token / 6-digit PIN here.</p>
             </div>
           )}
         </div>
@@ -324,22 +379,42 @@ export function CampQrPinVerificationSection() {
 
       {/* Currently Checked In / On Duty */}
       <div className="bg-white rounded-2xl border border-[#D8DEE8] p-5 space-y-3">
-        <h3 className="text-sm font-bold text-[#172033]">
-          Active Camp Check-Ins ({attendance.active_check_ins?.length || 0})
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-bold text-[#172033]">
+              Active Camp Check-Ins ({attendance.active_check_ins?.length || 0})
+            </h3>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+              On Duty: {attendance.on_duty_count ?? attendance.active_check_ins?.filter((a) => a.status === 'on_duty').length ?? 0}
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold">
+              Checked In: {attendance.checked_in_count ?? attendance.active_check_ins?.filter((a) => a.status === 'checked_in').length ?? 0}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadAttendance(true)}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#D8DEE8] text-xs font-semibold text-[#5B6475] hover:bg-slate-50 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
         {loading ? (
           <AdminLoadingState />
         ) : attendance.active_check_ins?.length === 0 ? (
-          <p className="text-xs text-[#5B6475]">No volunteers currently checked in at this camp.</p>
+          <p className="text-xs text-[#5B6475]">No volunteers currently checked in or on duty at this camp.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-[#D8DEE8] text-[#5B6475] text-[10px] uppercase">
                 <tr>
                   <th className="px-3 py-2.5">Volunteer</th>
-                  <th className="px-3 py-2.5">Method</th>
+                  <th className="px-3 py-2.5">Verification</th>
                   <th className="px-3 py-2.5">Check-In Time</th>
                   <th className="px-3 py-2.5">Duty Start Time</th>
+                  <th className="px-3 py-2.5">Elapsed</th>
                   <th className="px-3 py-2.5">Status</th>
                   <th className="px-3 py-2.5 text-right">Actions</th>
                 </tr>
@@ -347,12 +422,18 @@ export function CampQrPinVerificationSection() {
               <tbody className="divide-y divide-slate-100">
                 {attendance.active_check_ins.map((a) => (
                   <tr key={a.id}>
-                    <td className="px-3 py-2.5 font-bold text-[#172033]">{a.volunteer_name} ({a.volunteer_code})</td>
-                    <td className="px-3 py-2.5 uppercase font-semibold">{a.verification_method}</td>
+                    <td className="px-3 py-2.5">
+                      <p className="font-bold text-[#172033]">{a.volunteer_name} ({a.volunteer_code})</p>
+                      <p className="text-[11px] text-[#5B6475]">{a.organization_name || 'Assigned Volunteer'}</p>
+                    </td>
+                    <td className="px-3 py-2.5 font-semibold text-[#172033]">
+                      {a.verification_label || a.verification_method?.toUpperCase()}
+                    </td>
                     <td className="px-3 py-2.5">{a.check_in_at ? new Date(a.check_in_at).toLocaleString() : '—'}</td>
-                    <td className="px-3 py-2.5">{a.duty_started_at ? new Date(a.duty_started_at).toLocaleString() : 'Not started'}</td>
+                    <td className="px-3 py-2.5">{a.duty_started_at ? new Date(a.duty_started_at).toLocaleString() : 'Awaiting Start Duty'}</td>
+                    <td className="px-3 py-2.5 font-semibold text-[#172033]">{a.elapsed_formatted || '0m'}</td>
                     <td className="px-3 py-2.5"><StatusBadge status={a.status === 'on_duty' ? 'in_progress' : 'assigned'} label={a.status_label} /></td>
-                    <td className="px-3 py-2.5 text-right space-x-1.5">
+                    <td className="px-3 py-2.5 text-right space-x-1.5 whitespace-nowrap">
                       {a.status === 'checked_in' && (
                         <button
                           type="button"
@@ -367,7 +448,7 @@ export function CampQrPinVerificationSection() {
                         onClick={() => handleCheckOut(a.id)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 cursor-pointer"
                       >
-                        <LogOut className="w-3 h-3" /> Check Out
+                        <LogOut className="w-3 h-3" /> End Duty (Check-Out)
                       </button>
                     </td>
                   </tr>
@@ -389,18 +470,20 @@ export function CampQrPinVerificationSection() {
               <thead className="bg-slate-50 border-b border-[#D8DEE8] text-[#5B6475] text-[10px] uppercase">
                 <tr>
                   <th className="px-3 py-2.5">Volunteer</th>
+                  <th className="px-3 py-2.5">Method</th>
                   <th className="px-3 py-2.5">Date</th>
                   <th className="px-3 py-2.5">Check-In</th>
                   <th className="px-3 py-2.5">Duty Start</th>
                   <th className="px-3 py-2.5">Check-Out</th>
-                  <th className="px-3 py-2.5">Duration</th>
+                  <th className="px-3 py-2.5">Total Duty Duration</th>
                   <th className="px-3 py-2.5">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {attendance.history.map((a) => (
                   <tr key={a.id}>
-                    <td className="px-3 py-2.5 font-semibold text-[#172033]">{a.volunteer_name}</td>
+                    <td className="px-3 py-2.5 font-semibold text-[#172033]">{a.volunteer_name} ({a.volunteer_code})</td>
+                    <td className="px-3 py-2.5 uppercase font-semibold text-[11px]">{a.verification_method}</td>
                     <td className="px-3 py-2.5">{a.attendance_date}</td>
                     <td className="px-3 py-2.5">{a.check_in_at ? new Date(a.check_in_at).toLocaleTimeString() : '—'}</td>
                     <td className="px-3 py-2.5">{a.duty_started_at ? new Date(a.duty_started_at).toLocaleTimeString() : '—'}</td>

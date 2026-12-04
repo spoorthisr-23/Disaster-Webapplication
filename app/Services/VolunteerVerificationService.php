@@ -90,16 +90,30 @@ class VolunteerVerificationService
     {
         $attendance->loadMissing(['volunteer.organization', 'shelter']);
         $isComplete = $attendance->check_out_at !== null && $attendance->duty_duration_minutes !== null;
+        $elapsedAnchor = $attendance->duty_started_at ?? $attendance->check_in_at;
+        $elapsedMinutes = $isComplete
+            ? (int) $attendance->duty_duration_minutes
+            : ($elapsedAnchor ? max(0, (int) $elapsedAnchor->diffInMinutes(now())) : 0);
 
         return [
             'id' => $attendance->id,
             'volunteer_id' => $attendance->volunteer_id,
             'volunteer_code' => $attendance->volunteer?->volunteer_code ?? ('VOL-' . $attendance->volunteer_id),
             'volunteer_name' => $attendance->volunteer?->name,
+            'organization_name' => $attendance->volunteer?->organization?->name ?? 'Unassigned',
+            'skills' => $attendance->volunteer?->skills,
+            'assignment_status' => $attendance->volunteer?->assignment_status,
+            'is_available' => (bool) ($attendance->volunteer?->is_available ?? false),
             'shelter_id' => $attendance->shelter_id,
             'camp_name' => $attendance->shelter?->shelter_name ?? ('Camp #' . $attendance->shelter_id),
             'camp_area' => $attendance->shelter?->area,
             'verification_method' => $attendance->verification_method,
+            'verification_label' => match ($attendance->verification_method) {
+                'camp_qr' => 'Verified via Dynamic Camp QR',
+                'qr' => 'Verified via Volunteer QR',
+                'pin' => 'Verified via 6-Digit PIN',
+                default => 'Verified',
+            },
             'status' => $attendance->status,
             'status_label' => match ($attendance->status) {
                 'checked_in' => 'Checked In',
@@ -111,12 +125,45 @@ class VolunteerVerificationService
             'check_in_at' => $attendance->check_in_at?->toIso8601String(),
             'duty_started_at' => $attendance->duty_started_at?->toIso8601String(),
             'check_out_at' => $attendance->check_out_at?->toIso8601String(),
+            'elapsed_minutes' => $elapsedMinutes,
+            'elapsed_formatted' => $this->formatDuration($elapsedMinutes),
             'duty_duration_minutes' => $isComplete ? (int) $attendance->duty_duration_minutes : null,
             'duty_duration_formatted' => $isComplete
                 ? $this->formatDuration((int) $attendance->duty_duration_minutes)
                 : 'Shift in progress',
             'notes' => $attendance->notes,
         ];
+    }
+
+    /**
+     * Transition a checked-in attendance record to active on-duty status.
+     */
+    public function startDutyForAttendance(VolunteerAttendance $attendance): VolunteerAttendance
+    {
+        $attendance->update([
+            'status' => 'on_duty',
+            'duty_started_at' => $attendance->duty_started_at ?? now(),
+        ]);
+
+        return $attendance->fresh(['volunteer.organization', 'shelter']);
+    }
+
+    /**
+     * Complete an active attendance record and compute total duty duration cleanly.
+     */
+    public function checkOutAttendance(VolunteerAttendance $attendance): VolunteerAttendance
+    {
+        $checkOutAt = now();
+        $dutyAnchor = $attendance->duty_started_at ?? $attendance->check_in_at;
+        $durationMinutes = $dutyAnchor ? max(0, (int) $dutyAnchor->diffInMinutes($checkOutAt)) : 0;
+
+        $attendance->update([
+            'status' => 'checked_out',
+            'check_out_at' => $checkOutAt,
+            'duty_duration_minutes' => $durationMinutes,
+        ]);
+
+        return $attendance->fresh(['volunteer.organization', 'shelter']);
     }
 
     public function formatDuration(int $minutes): string
@@ -202,10 +249,10 @@ class VolunteerVerificationService
     /**
      * Atomically validate and record a volunteer check-in using a dynamic 60-second Camp QR token.
      */
-    public function confirmDynamicCampQrCheckIn(Volunteer $volunteer, string $plainToken): array
+    public function confirmDynamicCampQrCheckIn(Volunteer $volunteer, string $plainToken, bool $startDutyImmediately = false): array
     {
         try {
-            return DB::transaction(function () use ($volunteer, $plainToken) {
+            return DB::transaction(function () use ($volunteer, $plainToken, $startDutyImmediately) {
                 $resolved = $this->resolveAndAuthorizeCampQr($volunteer, $plainToken, true);
                 if (! $resolved['ok']) {
                     return $resolved;
@@ -216,15 +263,19 @@ class VolunteerVerificationService
                 /** @var Shelter $camp */
                 $camp = $resolved['camp'];
 
+                $now = now();
                 $attendance = VolunteerAttendance::create([
                     'volunteer_id' => $volunteer->volunteer_id,
                     'shelter_id' => $camp->shelter_id,
                     'camp_qr_session_id' => $session->id,
                     'verified_by_user_id' => $session->created_by_user_id,
                     'verification_method' => 'camp_qr',
-                    'status' => 'checked_in',
-                    'check_in_at' => now(),
-                    'notes' => 'Checked in via dynamic 60-second camp QR.',
+                    'status' => $startDutyImmediately ? 'on_duty' : 'checked_in',
+                    'check_in_at' => $now,
+                    'duty_started_at' => $startDutyImmediately ? $now : null,
+                    'notes' => $startDutyImmediately
+                        ? 'Checked in and started duty via dynamic 60-second camp QR.'
+                        : 'Checked in via dynamic 60-second camp QR.',
                 ]);
 
                 return [

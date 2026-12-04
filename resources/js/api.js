@@ -151,18 +151,4 @@ export const api = {
     request('/camp-admin/recommendations', { method: 'POST', body: JSON.stringify(data) }),
   campAdminActivities: () => request('/camp-admin/activities'),
   campAdminGenerateQr: () => request('/camp-admin/qr/generate', { method: 'POST' }),
-
-  // 13. Volunteer Dashboard, QR/PIN & Attendance
-  volunteerDashboard: () => request('/volunteer/dashboard'),
-  volunteerQrPin: () => request('/volunteer/qr-pin'),
-  volunteerRegeneratePin: () => request('/volunteer/pin/regenerate', { method: 'POST' }),
-  volunteerAttendance: () => request('/volunteer/attendance'),
-  volunteerPreviewCampQr: (qr_token) => request('/volunteer/camp-qr/preview', {
-    method: 'POST',
-    body: JSON.stringify({ qr_token }),
-  }),
-  volunteerConfirmCampQrCheckIn: (qr_token) => request('/volunteer/camp-qr/check-in', {
-    method: 'POST',
-    body: JSON.stringify({ qr_token }),
-  }),
 };

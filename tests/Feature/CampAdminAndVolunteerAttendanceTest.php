@@ -534,4 +534,59 @@ class CampAdminAndVolunteerAttendanceTest extends TestCase
         }
         $this->assertSame(429, $resp->status());
     }
+
+    public function test_volunteer_self_service_start_duty_and_check_out_with_camp_admin_live_counts(): void
+    {
+        $s = $this->seedCampScenario();
+        $headAToken = $s['campHead']->createToken('ca')->plainTextToken;
+        $volAToken = $s['volAUser']->createToken('va')->plainTextToken;
+
+        // Volunteer cannot start duty or check out with no active check-in (404)
+        $this->asToken($volAToken)->postJson('/api/volunteer/attendance/start-duty')->assertStatus(404);
+        $this->asToken($volAToken)->postJson('/api/volunteer/attendance/check-out')->assertStatus(404);
+
+        // Camp Admin generates 60s QR; volunteer scans and checks in without starting duty immediately
+        $qrToken = $this->asToken($headAToken)->postJson('/api/camp-admin/qr/generate')->assertStatus(201)->json('qr_token');
+
+        $this->asToken($volAToken)->postJson('/api/volunteer/camp-qr/check-in', [
+            'qr_token' => $qrToken,
+            'start_duty' => false,
+        ])->assertStatus(201)
+            ->assertJsonPath('data.attendance.status', 'checked_in');
+
+        // Camp Admin sees checked_in_count = 1, on_duty_count = 0, and latest_verified_scan
+        $this->asToken($headAToken)->getJson('/api/camp-admin/attendance')
+            ->assertStatus(200)
+            ->assertJsonPath('checked_in_count', 1)
+            ->assertJsonPath('on_duty_count', 0)
+            ->assertJsonPath('latest_verified_scan.volunteer_name', 'Dr. Sarah Jenkins')
+            ->assertJsonPath('latest_verified_scan.verification_method', 'camp_qr');
+
+        // Volunteer self-starts duty -> status becomes on_duty; calling start-duty again returns 422
+        $this->asToken($volAToken)->postJson('/api/volunteer/attendance/start-duty')
+            ->assertStatus(200)
+            ->assertJsonPath('data.attendance.status', 'on_duty');
+
+        $this->asToken($volAToken)->postJson('/api/volunteer/attendance/start-duty')->assertStatus(422);
+
+        $this->asToken($headAToken)->getJson('/api/camp-admin/attendance')
+            ->assertStatus(200)
+            ->assertJsonPath('checked_in_count', 0)
+            ->assertJsonPath('on_duty_count', 1);
+
+        // Volunteer ends duty (check-out) -> status becomes checked_out and second check-out returns 404
+        $this->asToken($volAToken)->postJson('/api/volunteer/attendance/check-out')
+            ->assertStatus(200)
+            ->assertJsonPath('data.attendance.status', 'checked_out');
+
+        $this->asToken($volAToken)->postJson('/api/volunteer/attendance/check-out')->assertStatus(404);
+
+        // Next QR scan with start_duty: true records check_in_at + duty_started_at immediately
+        $qrToken2 = $this->asToken($headAToken)->postJson('/api/camp-admin/qr/generate')->assertStatus(201)->json('qr_token');
+        $this->asToken($volAToken)->postJson('/api/volunteer/camp-qr/check-in', [
+            'qr_token' => $qrToken2,
+            'start_duty' => true,
+        ])->assertStatus(201)
+            ->assertJsonPath('data.attendance.status', 'on_duty');
+    }
 }

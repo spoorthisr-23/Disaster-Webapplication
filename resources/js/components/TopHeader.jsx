@@ -50,7 +50,6 @@ export function TopHeader({
   const tabLabels = {
     admin: adminLabels[adminSection] || 'Admin Dashboard',
     camp_admin: campLabels[campSection] || 'Camp Admin Dashboard',
-    volunteer_portal: 'Volunteer QR & Attendance Dashboard',
     dashboard: 'Operations Dashboard',
     citizen: 'Citizen SOS & Tracking',
     organization: 'Organization Command Hub',

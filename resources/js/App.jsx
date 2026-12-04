@@ -12,14 +12,12 @@ import { VolunteersView } from './components/VolunteersView';
 import { OrganizationDashboardView } from './components/OrganizationDashboardView';
 import { AdminDashboardView } from './components/admin/AdminDashboardView';
 import { CampAdminDashboardView } from './components/camp/CampAdminDashboardView';
-import { VolunteerDashboardView } from './components/volunteer/VolunteerDashboardView';
 import { CitizenPortalView } from './components/CitizenPortalView';
 import { LoginView } from './components/LoginView';
 
 function resolveDefaultTabForUser(u) {
   if (u?.role === 'admin') return 'admin';
   if (u?.role === 'camp_head' || u?.role === 'camp_admin') return 'camp_admin';
-  if (u?.role === 'volunteer') return 'volunteer_portal';
   if (u?.role === 'organization') return 'organization';
   return 'dashboard';
 }
@@ -161,9 +159,6 @@ export function App() {
               activeSection={campSection}
               setActiveSection={setCampSection}
             />
-          )}
-          {activeTab === 'volunteer_portal' && user?.role === 'volunteer' && (
-            <VolunteerDashboardView />
           )}
           {activeTab === 'dashboard' && <DashboardView onNavigate={setActiveTab} />}
           {activeTab === 'citizen' && <CitizenPortalView onNavigate={setActiveTab} />}
