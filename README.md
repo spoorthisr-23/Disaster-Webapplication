@@ -1,220 +1,184 @@
 # Disaster Relief Management — Emergency Operations Command
 
-[![CI/CD Pipeline](https://github.com/spoorhisr-tech/Disaster-Webapplication/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/spoorhisr-tech/Disaster-Webapplication/actions)
+[![CI/CD Pipeline](https://github.com/spoorthisr-23/Disaster-Webapplication/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/spoorthisr-23/Disaster-Webapplication/actions)
 [![PHP Version](https://img.shields.io/badge/PHP-8.4%20%7C%208.5-777BB4?logo=php&logoColor=white)](https://www.php.net/)
 [![Laravel](https://img.shields.io/badge/Laravel-13.x-FF2D20?logo=laravel&logoColor=white)](https://laravel.com)
 [![React](https://img.shields.io/badge/React-19.x-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![Database](https://img.shields.io/badge/Database-TiDB%20Cloud%20Serverless-0052CC?logo=mysql&logoColor=white)](https://tidbcloud.com)
 [![Edge Deployment](https://img.shields.io/badge/Deployed%20on-Wasmer%20Edge-8A2BE2?logo=webassembly&logoColor=white)](https://wasmer.io)
 
-A cloud-native, high-availability humanitarian disaster coordination system designed for rapid crisis response during cyclones, flash floods, earthquakes, and industrial emergencies. 
+A cloud-based disaster relief and resource coordination platform built with **Laravel 13**, **React 19 + Tailwind CSS v4**, **Laravel Sanctum**, **Leaflet**, and **TiDB Cloud Serverless**.
 
-The platform bridges **affected citizens**, **relief organizations (NGOs, hospitals, triage units)**, **field volunteers**, and **incident commanders** into a unified real-time operational picture.
+The system coordinates **Main Admins**, **Relief Organizations (NGOs / Hospitals)**, **Camp Admins**, **Citizens**, and **Field Volunteers** *(via the Android Kotlin mobile application backed by Sanctum REST APIs — volunteers have no web dashboard)*.
 
 ---
 
-## 🌐 Live Deployments & Endpoints
+## 🌐 Live Deployments & Portals
 
-| Resource | URL | Description |
+| Resource | URL / Entry | Description |
 | :--- | :--- | :--- |
-| **Command Portal** | [https://webapp.wasmer.app/login](https://webapp.wasmer.app/login) | Web login with quick-fill demo credentials and role badges |
-| **Operations Dashboard** | [https://webapp.wasmer.app/](https://webapp.wasmer.app/) | Operations Command Dashboard with interactive views |
-| **REST API Base URL** | `https://webapp.wasmer.app/api` | Central REST API for mobile clients, citizen apps, and partner integrations |
-| **Cloud Database** | TiDB Cloud Serverless (AWS Tokyo) | Distributed, MySQL-compatible relational cloud database (Port 4000, TLS encrypted) |
-| **CI/CD Pipeline** | [GitHub Actions](https://github.com/spoorhisr-tech/Disaster-Webapplication/actions) | Automated test suite, container packaging, and continuous deployment |
+| **Command Portal Login** | [https://webapp.wasmer.app/login](https://webapp.wasmer.app/login) | Role-based sign-in for System Admin, Organization Coordinator, and Camp Admin |
+| **Operations Dashboard** | [https://webapp.wasmer.app/](https://webapp.wasmer.app/) | Public situational overview, Citizen SOS portal, and authenticated portals |
+| **REST API Base URL** | `https://webapp.wasmer.app/api` | Central REST API for React SPA and Android Kotlin volunteer/citizen clients |
+| **Android API Contract** | [`docs/ANDROID_API_CONTRACT.md`](docs/ANDROID_API_CONTRACT.md) | Complete Retrofit endpoint & JSON envelope specification |
+| **Cloud Database** | TiDB Cloud Serverless | Distributed MySQL-compatible database (Port 4000, TLS encrypted) |
 
 ---
+
 ## 🏛️ System Architecture
 
 ```mermaid
 flowchart TD
-    subgraph Clients["Clients & Edge Access"]
-        Citizen["Citizen Web App (SOS & Tracking)"]
-        Volunteer["Volunteer Mobile App (Android Kotlin)"]
-        Command["Emergency Command Portal (/login)"]
+    subgraph Clients["Clients"]
+        Web["React 19 Web Portals\n(Admin · Organization · Camp Admin · Citizen)"]
+        Android["Android Kotlin Mobile App\n(Field Volunteers · Citizen Offline SOS)"]
     end
 
-    subgraph GatewayLayer["API Gateway & Security"]
-        Gateway["Cloudflare Workers & Turnstile Gateway"]
+    subgraph Routing["Edge & Request Router"]
+        ServerPhp["server.php\n(Static assets + PDO legacy routes + Laravel delegation)"]
+        Laravel["Laravel 13 Kernel (public/index.php)\nSanctum Auth · Role Middleware · Rate Limiters"]
     end
 
-    subgraph BackendLayer["Serverless Compute (Wasmer Edge)"]
-        WasmerApp["Laravel 13 API Engine (PHP 8.5 WASI)"]
-        StaticAssets["Compiled React 19 Frontend (/public)"]
+    subgraph Data["Distributed Cloud Database"]
+        TiDB[("TiDB Cloud Serverless\nMySQL over TLS (Port 4000)")]
     end
 
-    subgraph DataLayer["Distributed Cloud Storage"]
-        TiDB[("TiDB Cloud Serverless\n(Port 4000, TLS / SSL)")]
-        R2Storage[("Object Storage (S3 / Cloudflare R2)\nIncident Photos & Damage Reports")]
-    end
-
-    Citizen --> Gateway
-    Volunteer --> Gateway
-    Command --> Gateway
-    Gateway -->|HTTPS REST| WasmerApp
-    WasmerApp --> StaticAssets
-    WasmerApp <-->|PDO MySQL over TLS| TiDB
-    WasmerApp <-->|S3 API| R2Storage
+    Web -->|HTTPS REST| ServerPhp
+    Android -->|Bearer Sanctum Token| ServerPhp
+    ServerPhp -->|"/api/admin/*, /api/camp-admin/*, /api/volunteer/*, /api/assignments/*, /api/v1/*, SOS"| Laravel
+    Laravel <-->|Eloquent / PDO SSL| TiDB
+    ServerPhp <-->|PDO SSL| TiDB
 ```
 
 ---
 
-## 🗄️ Database Schema & Data Model
+## 🧩 Frontend & Backend Components
 
-The database is built on **TiDB Cloud Serverless** and includes 13 tables managed through Laravel migrations:
+### React Web Portals (`resources/js/components/`)
 
-```
-├── users (id, name, email, password, role [admin|organization], organization_id, created_at)
-├── organizations (id, name, type [ngo|hospital|government], registration_number, email, phone, area, status)
-├── disaster_events (id, slug, title, type, severity, status, location_name, latitude, longitude, radius_km, affected_population)
-├── shelters (id, shelter_name, area, capacity, current_occupancy, status, contact_person, contact_phone, organization_id)
-├── emergency_requests (id, citizen_name, phone, area, latitude, longitude, urgency_level, resource_type, quantity, status, tracking_code)
-├── requests (id, request_id, citizen_name, phone, area, urgency_level, resource_type_needed, quantity_needed, status)
-├── resources (id, name, category, quantity, unit, location, status, organization_id)
-├── distributions (id, disaster_event_id, resource_id, shelter_id, recipient_name, quantity_distributed, distribution_date, notes)
-├── volunteers (id, name, email, phone, skills, status, availability, assigned_location)
-├── incident_reports (id, disaster_event_id, reporter_name, reporter_contact, incident_type, severity, description, photo_path, location)
-├── personal_access_tokens (Laravel Sanctum token authentication ledger)
-├── cache & cache_locks (High-speed caching layers)
-└── migrations (Database version control tracking)
-```
+#### 1. Main Admin Command Center (`resources/js/components/admin/`)
+Guarded by Sanctum + `EnsureAdminRole` (`/api/admin/*`):
+- `AdminDashboardView.jsx` — Main system-wide command shell
+- `AdminOverviewSection.jsx` — Cross-organization, camp, SOS, disaster, and low-stock telemetry
+- `AdminOrganizationsSection.jsx` — Organization verification & status management
+- `AdminUsersSection.jsx` — Account activation, deactivation, and role management
+- `AdminDisastersSection.jsx` — Disaster event creation and lifecycle control
+- `AdminSosSection.jsx` — Incoming SOS triage, filtering, and status updates
+- `AdminRescueSection.jsx` — Rescue coordination and volunteer dispatch
+- `AdminCampsSection.jsx` — System-wide relief camp monitoring
+- `AdminResourcesSection.jsx` — Global supply & low-stock visibility
+- `AdminReportsSection.jsx` — Operational reports & analytics
+- `AdminActivityLogsSection.jsx` — Administrative audit trail (`admin_activity_logs`)
+- `AdminUi.jsx` — Shared banner, empty, and loading primitives
+
+#### 2. Camp Admin Portal (`resources/js/components/camp/`)
+Guarded by Sanctum + `EnsureCampAdminRole` (`/api/camp-admin/*`), strictly scoped to the logged-in Camp Admin's assigned `shelter_id`:
+- `CampAdminDashboardView.jsx` — Camp overview, camp details, occupancy monitoring, capacity requests, volunteer coordination & tasking, inventory & supply requests, view-only nearby SOS monitoring + camp recommendations, and recent activities
+- `CampMapView.jsx` — Interactive Leaflet map showing the assigned camp, nearby SOS pins, and location-shared volunteers
+- `CampQrPinVerificationSection.jsx` —
+  - **Dynamic Camp Gate QR (60s Validity)** with countdown and automatic regeneration (`POST /api/camp-admin/qr/generate`)
+  - Manual **Volunteer QR (`VQR-...`)** and **6-digit PIN** verification backup (`POST /api/camp-admin/verify`)
+  - Live auto-refreshing **Active Camp Check-Ins** (`On Duty` / `Checked In` breakdown, elapsed duty time, separate **Start Duty** and **End Duty (Check-Out)** controls)
+  - **Camp Attendance History** with verification method, check-in, duty start, check-out, and total duty duration
+
+#### 3. Organization, Citizen & Operations Views (`resources/js/components/`)
+- `OrganizationDashboardView.jsx` & `OrganizationMapView.jsx` — Organization-scoped shelters, inventory, distributions, and volunteer dispatch
+- `CitizenPortalView.jsx` — Anonymous Citizen SOS submission and live tracking
+- `DashboardView.jsx`, `DisasterEventsView.jsx`, `EmergencyRequestsView.jsx`, `IncidentReportsView.jsx`, `ResourcesView.jsx`, `DistributionsView.jsx`, `SheltersView.jsx`, `VolunteersView.jsx` — Core operational views
+- `LoginView.jsx`, `Sidebar.jsx`, `TopHeader.jsx`, `Navbar.jsx`, `StatusBadge.jsx`, `auth/custom-login.jsx`, and `ui/` primitives (`badge.jsx`, `button.jsx`, `card.jsx`, `dialog.jsx`, `input.jsx`, `label.jsx`, `table.jsx`)
 
 ---
 
-## 📡 REST API Reference
+### Laravel Backend Controllers, Services & Middleware (`app/`)
+
+- **Controllers (`app/Http/Controllers/`):**
+  - `AuthController.php`, `AdminController.php`, `CampAdminController.php`, `OrganizationController.php`, `DisasterEventController.php`, `DistributionController.php`, `EmergencyRequestController.php`, `IncidentReportController.php`, `ReliefRequestController.php`, `ResourceController.php`, `ShelterController.php`, `VolunteerController.php`
+  - **Mobile / API Controllers (`app/Http/Controllers/Api/`):**
+    - `VolunteerAuthController.php` — Volunteer mobile auth, OTP password reset, QR/PIN identity, Dynamic Camp QR preview & check-in, self-service **Start Duty** & **End Duty (Check-Out)**, attendance history
+    - `VolunteerAssignmentController.php` — Assignment accept/reject/status transitions, assigned relief camps, and field activity reports
+    - `EmergencyAlertController.php` & `OfflineAlertSyncController.php` — Citizen anonymous SOS alerts, tracking, and P2P offline relay sync
+    - `V1/DisasterEventV1Controller.php` & `V1/ShelterV1Controller.php` — Versioned mobile read/write APIs with Haversine nearby camp lookup
+- **Services & Middleware:**
+  - `app/Services/VolunteerVerificationService.php` — 60s Dynamic Camp QR token generation (`CQR-`), SHA-256 hashing (`camp_qr_sessions`), hashed single-use 6-digit PINs, camp authorization checks, atomic duplicate/reuse prevention, and duty duration computation
+  - `app/Http/Middleware/EnsureAdminRole.php`, `EnsureCampAdminRole.php`, `LimitJsonPayloadSize.php`
+
+---
+
+## 🔒 Dynamic 60-Second Camp QR & Attendance Security
+
+1. **Zero Plaintext Storage:** Camp Gate QR tokens (`CQR-...`, generated via `random_bytes(32)`) are stored **only as SHA-256 hashes** in `camp_qr_sessions.token_hash` (`$hidden` on `CampQrSession`).
+2. **60-Second Expiry & Auto-Rotation:** Generating a new Camp QR expires after 60 seconds and revokes any prior active session for that camp.
+3. **Multi-Volunteer, Single-Use Per Volunteer:** Multiple authorized volunteers for the camp can check in using the same 60-second QR, while composite unique index `uniq_camp_qr_session_volunteer` + `lockForUpdate()` prevents any volunteer from reusing the same QR session.
+4. **No Duplicate Active Shifts:** Volunteers with an active `checked_in` or `on_duty` row receive `409 Conflict` until they end duty (`checked_out`).
+5. **Server Timestamps & Rate Limiting:** `check_in_at`, `duty_started_at`, and `check_out_at` are recorded server-side (`now()`), protected by Sanctum rate limiters (`camp-qr-generate`, `camp-verify`, `volunteer-camp-qr`).
+
+---
+
+## 🗄️ Database Schema (`database/migrations/`)
+
+Managed on **TiDB Cloud Serverless** via incremental, guarded Laravel migrations:
+
+- **Core & Auth:** `users`, `personal_access_tokens`, `password_reset_tokens`, `sessions`, `organizations`, `admin_activity_logs`
+- **Disaster & Relief:** `disaster_events`, `shelters`, `emergency_requests`, `emergency_request_status_histories`, `requests`, `resources`, `distributions`, `incident_reports`, `offline_sync_records`
+- **Camp Operations & Volunteers:** `volunteers`, `volunteer_assignments`, `volunteer_activity_reports`, `volunteer_tasks`, `volunteer_attendances`, `camp_qr_sessions`, `camp_inventories`, `camp_inventory_movements`, `supply_requests`, `supply_request_items`, `camp_daily_reports`, `camp_recommendations`
+- **Infrastructure:** `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `migrations`
+
+---
+
+## 📡 Key REST API Endpoints
 
 Base URL: `https://webapp.wasmer.app/api`
 
-### 1. Authentication
-| Method | Endpoint | Description | Auth Required |
-| :--- | :--- | :--- | :---: |
-| `POST` | `/login` | Authenticate Admin or Organization coordinator; returns Bearer token | No |
-| `POST` | `/logout` | Invalidate current Bearer token | **Yes** |
-| `GET` | `/me` | Fetch authenticated user profile and linked organization details | **Yes** |
-
-### 2. Emergency Requests (Citizen SOS & Tracking)
-| Method | Endpoint | Description | Auth Required |
-| :--- | :--- | :--- | :---: |
-| `GET` | `/emergency-requests` | List all emergency requests with status and triage urgency | No |
-| `POST` | `/emergency-requests` | Submit new emergency SOS request; returns unique tracking code | No |
-| `GET` | `/emergency-requests/track/{code}` | Track live status of a request by tracking code (e.g. `REQ-20261102-WTR1`) | No |
-| `PUT` | `/emergency-requests/{id}` | Update status (`PENDING`, `DISPATCHED`, `RESOLVED`) | **Yes** |
-
-### 3. Relief Shelters
-| Method | Endpoint | Description | Auth Required |
-| :--- | :--- | :--- | :---: |
-| `GET` | `/shelters` | List all evacuation shelters with capacity and current occupancy | No |
-| `GET` | `/my-shelters` | List shelters managed by the authenticated organization | **Yes** |
-| `POST` | `/shelters` | Register a new evacuation shelter | **Yes** |
-| `PUT` | `/shelters/{id}` | Update shelter occupancy in real-time | **Yes** |
-
-### 4. Warehouse Resources & Aid Distribution
-| Method | Endpoint | Description | Auth Required |
-| :--- | :--- | :--- | :---: |
-| `GET` | `/resources` | View global emergency supply inventory | No |
-| `GET` | `/my-resources` | View resources scoped to the authenticated organization | **Yes** |
-| `POST` | `/resources` | Add emergency inventory items (water, rations, medical packs) | **Yes** |
-| `GET` | `/distributions` | Fetch distribution ledger | No |
-| `POST` | `/distributions` | Log an aid distribution event to a recipient | **Yes** |
-
-### 5. Disaster Events & Incident Reports
-| Method | Endpoint | Description | Auth Required |
-| :--- | :--- | :--- | :---: |
-| `GET` | `/disaster-events` | Fetch active disaster events (cyclones, floods, fires) | No |
-| `POST` | `/disaster-events` | Declare a new disaster incident with GPS coordinates & radius | **Yes** |
-| `GET` | `/incident-reports` | List field incident reports | No |
-| `POST` | `/incident-reports` | Submit field damage report with description and coordinates | No |
-
-### 6. Volunteers
-| Method | Endpoint | Description | Auth Required |
-| :--- | :--- | :--- | :---: |
-| `GET` | `/volunteers` | View registered field responders | No |
-| `POST` | `/volunteers` | Register a new volunteer with skills and assigned area | No |
+- **Auth:** `POST /login`, `POST /logout`, `GET /me`
+- **System Admin (`auth:sanctum`, `admin`):** `GET /admin/overview`, `/admin/organizations*`, `/admin/users*`, `/admin/disasters*`, `/admin/sos-requests*`, `/admin/rescue-coordination*`, `/admin/camps`, `/admin/resources`, `/admin/reports`, `/admin/activity-logs`
+- **Camp Admin (`auth:sanctum`, `camp_admin`):** `GET /camp-admin/overview`, `GET|PUT /camp-admin/camp`, `GET|PUT /camp-admin/occupancy`, `POST /camp-admin/occupancy/request-capacity`, `GET /camp-admin/volunteers`, `POST /camp-admin/volunteers/{id}/tasks`, `POST /camp-admin/qr/generate`, `POST /camp-admin/verify`, `GET /camp-admin/attendance`, `POST /camp-admin/attendance/check-in`, `POST /camp-admin/attendance/{id}/start-duty`, `POST /camp-admin/attendance/{id}/check-out`, `GET /camp-admin/resources`, `GET|POST /camp-admin/supply-requests`, `GET /camp-admin/sos-requests`, `GET /camp-admin/map`, `POST /camp-admin/recommendations`, `GET /camp-admin/activities`
+- **Android Volunteer (`auth:sanctum`):** `POST /volunteer/register`, `POST /volunteer/login`, `POST /volunteer/forgot-password`, `POST /volunteer/reset-password`, `GET|PUT /volunteer/profile`, `PATCH /volunteer/availability`, `PATCH /volunteer/location`, `GET /volunteer/assignments`, `GET /volunteer/camps`, `POST /volunteer/reports`, `GET /volunteer/qr-pin`, `POST /volunteer/pin/regenerate`, `POST /volunteer/camp-qr/preview`, `POST /volunteer/camp-qr/check-in`, `POST /volunteer/attendance/start-duty`, `POST /volunteer/attendance/check-out`, `GET /volunteer/attendance`
+- **Citizen SOS & Mobile v1:** `POST /emergency-alerts`, `GET /emergency-alerts/track/{trackingCode}`, `POST /offline-alerts/sync`, `GET /v1/disaster-events`, `GET /v1/shelters/nearby`
 
 ---
 
-## 🔑 Demo Accounts for Evaluators
+## 🔑 Web Portal Demo Accounts
 
-The application includes pre-configured command accounts for immediate live evaluation at **[https://webapp.wasmer.app/login](https://webapp.wasmer.app/login)**:
+Sign in at **[https://webapp.wasmer.app/login](https://webapp.wasmer.app/login)** (or `http://127.0.0.1:8000/login` locally):
 
-| Role | Account Name | Email Address | Password | Permissions |
-| :--- | :--- | :--- | :--- | :--- |
-| **System Admin** | Disaster Relief Administrator | `admin@disaster-relief.org` | `Admin@123` | Full command access, disaster declarations, all shelters & supplies |
-| **Organization** | Red Cross Field Coordinator | `coordinator@redcross.org` | `Redcross@123` | Scoped NGO access to Red Cross shelters, inventory, and triage |
-| **Lead Admin** | Spoorthi (Administrator) | `spoorhisr@gmail.com` | `Admin@123` | Full administrative access |
-
-> **Tip:** The login screen includes **Quick Fill Demo** buttons to auto-populate credentials with one click.
+| Role | Email | Password | Portal Scope |
+| :--- | :--- | :--- | :--- |
+| **System Admin** | `admin@disaster-relief.org` | `Admin@123` | System-wide Admin Command Center |
+| **Organization** | `coordinator@redcross.org` | `Redcross@123` | Organization Command Hub (Red Cross) |
+| **Camp Admin** | `camp.head@disaster-relief.org` | `CampHead@123` | Assigned Relief Camp Portal (North District Hall) |
+| **Lead Admin** | `spoorhisr@gmail.com` | `Admin@123` | System-wide Admin Command Center |
 
 ---
 
-## 💻 Local Development Setup
+## 💻 Local Development & Testing
 
-### Prerequisites
-- PHP 8.4+ with `pdo`, `pdo_mysql`, `mbstring`, `curl`, `openssl` extensions
-- Composer 2.x
-- Node.js 20+ & npm
-- Git
-
-### 1. Clone the Repository
-```bash
-git clone https://github.com/spoorhisr-tech/Disaster-Webapplication.git
-cd Disaster-Webapplication
-```
-
-### 2. Backend Setup
-```bash
+```powershell
+# 1. Install dependencies & configure environment
 composer install
+npm install
 cp .env.example .env
 php artisan key:generate
-```
 
-### 3. Database Configuration
-In `.env`, configure your database connection (TiDB Cloud or local MySQL):
-```env
-DB_CONNECTION=mysql
-DB_HOST=gateway01.ap-northeast-1.prod.aws.tidbcloud.com
-DB_PORT=4000
-DB_DATABASE=test
-DB_USERNAME=your-username.root
-DB_PASSWORD=your-password
-```
-
-Run migrations and seeders:
-```bash
+# 2. Run database migrations & seeders (optional against your configured DB)
 php artisan migrate --seed
-```
 
-### 4. Frontend Build
-```bash
-npm install
+# 3. Lint and build React production assets
+npm run lint
 npm run build
+
+# 4. Run full PHPUnit feature & unit test suite (isolated SQLite via phpunit.xml)
+php artisan test
+
+# 5. Start fullstack router server locally
+php -S 127.0.0.1:8000 server.php
 ```
 
-### 5. Start the Application
-```bash
-php artisan serve
-```
-Open **[http://127.0.0.1:8000/login](http://127.0.0.1:8000/login)** in your browser.
+*(On Windows setups using Herd-lite PHP 8.5 outside PATH, invoke PHP with `& "C:\Users\Spoorthi S R\.config\herd-lite\bin\php.exe"`.)*
 
 ---
 
-## 🔄 CI/CD & Automated Deployment
+## 🔄 CI/CD & Wasmer Edge Deployment
 
-The project employs an automated **GitHub Actions** pipeline ([`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml)) on every push to `main`:
-
-1. **Continuous Integration (CI)**:
-   - Sets up PHP 8.4 environment.
-   - Installs dependencies via Composer with dependency caching.
-   - Runs code quality analysis with Laravel Pint.
-   - Executes automated PHPUnit feature and unit tests.
-2. **Continuous Deployment (CD)**:
-   - Authenticates with Wasmer via GitHub Secrets (`WASMER_TOKEN`, `TIDB_PASSWORD`).
-   - Generates production `vendor/autoload.php` packages.
-   - Auto-increments package versions in `wasmer.toml`.
-   - Deploys headlessly to Wasmer Edge with zero downtime:
-     ```bash
-     wasmer deploy --non-interactive --no-wait
-     ```
-
----
-
+Pushes to `main` trigger [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml):
+1. **CI (`test`):** Runs PHPUnit tests on PHP 8.4.
+2. **CD (`deploy`):** Installs production Composer packages (`--no-dev`), builds Vite assets (`npm run build`), increments `wasmer.toml`, and deploys to Wasmer Edge (`wasmer deploy --non-interactive --no-wait`).
