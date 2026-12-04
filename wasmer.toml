@@ -1,6 +1,6 @@
 [package]
 name = "spoorthi-23/webapp"
-version = "0.1.9"
+version = "0.1.57"
 description = "Disaster Relief and Emergency Management System"
 license = "MIT"
 
