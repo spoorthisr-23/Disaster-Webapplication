@@ -11,8 +11,18 @@ import { SheltersView } from './components/SheltersView';
 import { VolunteersView } from './components/VolunteersView';
 import { OrganizationDashboardView } from './components/OrganizationDashboardView';
 import { AdminDashboardView } from './components/admin/AdminDashboardView';
+import { CampAdminDashboardView } from './components/camp/CampAdminDashboardView';
+import { VolunteerDashboardView } from './components/volunteer/VolunteerDashboardView';
 import { CitizenPortalView } from './components/CitizenPortalView';
 import { LoginView } from './components/LoginView';
+
+function resolveDefaultTabForUser(u) {
+  if (u?.role === 'admin') return 'admin';
+  if (u?.role === 'camp_head' || u?.role === 'camp_admin') return 'camp_admin';
+  if (u?.role === 'volunteer') return 'volunteer_portal';
+  if (u?.role === 'organization') return 'organization';
+  return 'dashboard';
+}
 
 export function App() {
   const [user, setUser] = useState(() => {
@@ -28,8 +38,7 @@ export function App() {
     try {
       const stored = localStorage.getItem('auth_user');
       const u = stored ? JSON.parse(stored) : null;
-      if (u?.role === 'admin') return 'admin';
-      return u?.role === 'organization' ? 'organization' : 'dashboard';
+      return resolveDefaultTabForUser(u);
     } catch {
       return 'dashboard';
     }
@@ -37,6 +46,7 @@ export function App() {
 
   const [orgActiveSection, setOrgActiveSection] = useState('overview');
   const [adminSection, setAdminSection] = useState('overview');
+  const [campSection, setCampSection] = useState('overview');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   const [isAuthView, setIsAuthView] = useState(() => {
@@ -68,12 +78,10 @@ export function App() {
     window.history.pushState({}, '', '/');
     if (loggedInUser?.role === 'admin') {
       setAdminSection('overview');
-      setActiveTab('admin');
-    } else if (loggedInUser?.role === 'organization') {
-      setActiveTab('organization');
-    } else {
-      setActiveTab('dashboard');
+    } else if (loggedInUser?.role === 'camp_head' || loggedInUser?.role === 'camp_admin') {
+      setCampSection('overview');
     }
+    setActiveTab(resolveDefaultTabForUser(loggedInUser));
   };
 
   const handleLogout = async () => {
@@ -124,6 +132,8 @@ export function App() {
         setOrgActiveSection={setOrgActiveSection}
         adminSection={adminSection}
         setAdminSection={setAdminSection}
+        campSection={campSection}
+        setCampSection={setCampSection}
       />
 
       {/* 2. Main Content Viewport */}
@@ -135,6 +145,7 @@ export function App() {
           onOpenLogin={handleOpenLogin}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           adminSection={adminSection}
+          campSection={campSection}
         />
 
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -144,6 +155,15 @@ export function App() {
               setActiveSection={setAdminSection}
               user={user}
             />
+          )}
+          {activeTab === 'camp_admin' && (user?.role === 'camp_head' || user?.role === 'camp_admin') && (
+            <CampAdminDashboardView
+              activeSection={campSection}
+              setActiveSection={setCampSection}
+            />
+          )}
+          {activeTab === 'volunteer_portal' && user?.role === 'volunteer' && (
+            <VolunteerDashboardView />
           )}
           {activeTab === 'dashboard' && <DashboardView onNavigate={setActiveTab} />}
           {activeTab === 'citizen' && <CitizenPortalView onNavigate={setActiveTab} />}

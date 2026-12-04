@@ -15,9 +15,11 @@ export function TopHeader({
   onOpenLogin,
   onOpenMobileSidebar,
   adminSection = 'overview',
+  campSection = 'overview',
 }) {
   const isAdmin = user?.role === 'admin';
   const isOrg = user?.role === 'organization';
+  const isCampAdmin = user?.role === 'camp_head' || user?.role === 'camp_admin';
 
   const adminLabels = {
     overview: 'Admin Dashboard Overview',
@@ -32,8 +34,23 @@ export function TopHeader({
     logs: 'Activity Logs',
   };
 
+  const campLabels = {
+    overview: 'Camp Overview',
+    info: 'Camp Information',
+    map: 'Map & Request Coordination',
+    occupancy: 'Occupancy Monitoring',
+    volunteers: 'Volunteer Coordination',
+    attendance: 'QR Verification & Attendance',
+    resources: 'Camp Resources',
+    requests: 'Resource Requests',
+    sos: 'SOS Monitoring (View Only)',
+    activities: 'Recent Activities',
+  };
+
   const tabLabels = {
     admin: adminLabels[adminSection] || 'Admin Dashboard',
+    camp_admin: campLabels[campSection] || 'Camp Admin Dashboard',
+    volunteer_portal: 'Volunteer QR & Attendance Dashboard',
     dashboard: 'Operations Dashboard',
     citizen: 'Citizen SOS & Tracking',
     organization: 'Organization Command Hub',

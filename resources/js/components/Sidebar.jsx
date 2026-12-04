@@ -20,6 +20,9 @@ import {
   Users,
   BarChart3,
   LifeBuoy,
+  QrCode,
+  ClipboardList,
+  Eye,
 } from 'lucide-react';
 
 export function Sidebar({
@@ -34,9 +37,26 @@ export function Sidebar({
   setOrgActiveSection,
   adminSection = 'overview',
   setAdminSection,
+  campSection = 'overview',
+  setCampSection,
 }) {
   const isAdmin = user?.role === 'admin';
   const isOrg = user?.role === 'organization';
+  const isCampAdmin = user?.role === 'camp_head' || user?.role === 'camp_admin';
+  const isVolunteer = user?.role === 'volunteer';
+
+  const campNavItems = [
+    { id: 'overview', label: 'Camp Overview', icon: LayoutDashboard },
+    { id: 'info', label: 'Camp Information', icon: Home },
+    { id: 'map', label: 'Map & Request Coordination', icon: MapPin },
+    { id: 'occupancy', label: 'Occupancy Monitoring', icon: Users },
+    { id: 'volunteers', label: 'Volunteer Coordination', icon: HeartHandshake },
+    { id: 'attendance', label: 'QR Verification & Attendance', icon: QrCode },
+    { id: 'resources', label: 'Camp Resources', icon: Package },
+    { id: 'requests', label: 'Resource Requests', icon: ClipboardList },
+    { id: 'sos', label: 'SOS Monitoring (View Only)', icon: Eye },
+    { id: 'activities', label: 'Recent Activities', icon: Activity },
+  ];
 
   const adminNavItems = [
     { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
@@ -218,6 +238,73 @@ export function Sidebar({
                 type="button"
                 onClick={onLogout}
                 title="Logout"
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer mt-2"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span className="truncate">Logout</span>
+              </button>
+            </div>
+          ) : isCampAdmin ? (
+            <div className="space-y-1">
+              <div className="px-3 pb-1.5 text-[10px] font-bold text-[#8896AB] tracking-wider uppercase">
+                CAMP ADMIN PORTAL
+              </div>
+              {campNavItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === 'camp_admin' && campSection === item.id;
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('camp_admin');
+                      if (setCampSection) setCampSection(item.id);
+                      if (isMobileOpen && setIsMobileOpen) setIsMobileOpen(false);
+                    }}
+                    title={item.label}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                      isActive
+                        ? 'bg-blue-600 text-white font-semibold shadow-xs'
+                        : 'text-[#5B6475] hover:text-[#172033] hover:bg-slate-100'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#5B6475]'}`} />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Logout"
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer mt-2"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span className="truncate">Logout</span>
+              </button>
+            </div>
+          ) : isVolunteer ? (
+            <div className="space-y-1">
+              <div className="px-3 pb-1.5 text-[10px] font-bold text-[#8896AB] tracking-wider uppercase">
+                VOLUNTEER PORTAL
+              </div>
+              <button
+                type="button"
+                onClick={() => handleSelect('volunteer_portal')}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                  activeTab === 'volunteer_portal'
+                    ? 'bg-blue-600 text-white font-semibold shadow-xs'
+                    : 'text-[#5B6475] hover:text-[#172033] hover:bg-slate-100'
+                }`}
+              >
+                <QrCode className="w-4 h-4 shrink-0" />
+                <span className="truncate">My QR, PIN &amp; Attendance</span>
+              </button>
+              <button
+                type="button"
+                onClick={onLogout}
                 className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer mt-2"
               >
                 <LogOut className="w-4 h-4 shrink-0" />
