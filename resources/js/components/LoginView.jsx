@@ -7,7 +7,8 @@ import {
   AlertCircle, 
   RefreshCw,
   ArrowRight,
-  ArrowLeft
+  ArrowLeft,
+  Home
 } from 'lucide-react';
 
 export function LoginView({ onLoginSuccess, onCancel }) {
@@ -85,7 +86,7 @@ export function LoginView({ onLoginSuccess, onCancel }) {
             </p>
           </div>
           <p className="text-xs text-[#5B6475] pt-1">
-            Sign in to your <span className="font-semibold text-blue-700">Organization (NGO / Hospital)</span> or <span className="font-semibold text-[#172033]">Admin</span> account
+            Sign in to your <span className="font-semibold text-blue-700">Organization</span>, <span className="font-semibold text-emerald-700">Camp Admin</span>, or <span className="font-semibold text-[#172033]">Admin</span> account
           </p>
         </div>
 
@@ -195,6 +196,18 @@ export function LoginView({ onLoginSuccess, onCancel }) {
               <div className="truncate">
                 <div className="font-bold text-[11px]">🛡️ Administrator</div>
                 <div className="text-[10px] text-gray-400 truncate">HQ Command</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleQuickFill('camp.head@disaster-relief.org')}
+              className="col-span-2 p-2.5 text-xs rounded-xl border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-100/60 text-emerald-800 font-semibold transition text-left cursor-pointer flex items-center gap-2"
+            >
+              <Home className="w-4 h-4 text-emerald-600 shrink-0" />
+              <div className="truncate">
+                <div className="font-bold text-[11px]">⛺ Camp Admin</div>
+                <div className="text-[10px] text-emerald-700/80 truncate">Assigned Relief Camp Portal (North District Hall)</div>
               </div>
             </button>
           </div>

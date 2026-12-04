@@ -119,4 +119,50 @@ export const api = {
   adminResources: (params = '') => request(`/admin/resources${params}`),
   adminReports: () => request('/admin/reports'),
   adminActivityLogs: (params = '') => request(`/admin/activity-logs${params}`),
+
+  // 12. Camp Admin Portal Operations (Scoped to Assigned Camp)
+  campAdminOverview: () => request('/camp-admin/overview'),
+  campAdminInfo: () => request('/camp-admin/camp'),
+  campAdminUpdateInfo: (data) => request('/camp-admin/camp', { method: 'PUT', body: JSON.stringify(data) }),
+  campAdminOccupancy: () => request('/camp-admin/occupancy'),
+  campAdminUpdateOccupancy: (current_occupancy) =>
+    request('/camp-admin/occupancy', { method: 'PUT', body: JSON.stringify({ current_occupancy }) }),
+  campAdminRequestCapacity: (data) =>
+    request('/camp-admin/occupancy/request-capacity', { method: 'POST', body: JSON.stringify(data) }),
+  campAdminVolunteers: () => request('/camp-admin/volunteers'),
+  campAdminAssignTask: (volunteerId, data) =>
+    request(`/camp-admin/volunteers/${volunteerId}/tasks`, { method: 'POST', body: JSON.stringify(data) }),
+  campAdminVerifyIdentity: (data) =>
+    request('/camp-admin/verify', { method: 'POST', body: JSON.stringify(data) }),
+  campAdminAttendance: () => request('/camp-admin/attendance'),
+  campAdminCheckIn: (data) =>
+    request('/camp-admin/attendance/check-in', { method: 'POST', body: JSON.stringify(data) }),
+  campAdminStartDuty: (id) =>
+    request(`/camp-admin/attendance/${id}/start-duty`, { method: 'POST' }),
+  campAdminCheckOut: (id) =>
+    request(`/camp-admin/attendance/${id}/check-out`, { method: 'POST' }),
+  campAdminResources: () => request('/camp-admin/resources'),
+  campAdminSupplyRequests: () => request('/camp-admin/supply-requests'),
+  campAdminStoreSupplyRequest: (data) =>
+    request('/camp-admin/supply-requests', { method: 'POST', body: JSON.stringify(data) }),
+  campAdminSosRequests: (params = '') => request(`/camp-admin/sos-requests${params}`),
+  campAdminMap: () => request('/camp-admin/map'),
+  campAdminRecommendSos: (data) =>
+    request('/camp-admin/recommendations', { method: 'POST', body: JSON.stringify(data) }),
+  campAdminActivities: () => request('/camp-admin/activities'),
+  campAdminGenerateQr: () => request('/camp-admin/qr/generate', { method: 'POST' }),
+
+  // 13. Volunteer Dashboard, QR/PIN & Attendance
+  volunteerDashboard: () => request('/volunteer/dashboard'),
+  volunteerQrPin: () => request('/volunteer/qr-pin'),
+  volunteerRegeneratePin: () => request('/volunteer/pin/regenerate', { method: 'POST' }),
+  volunteerAttendance: () => request('/volunteer/attendance'),
+  volunteerPreviewCampQr: (qr_token) => request('/volunteer/camp-qr/preview', {
+    method: 'POST',
+    body: JSON.stringify({ qr_token }),
+  }),
+  volunteerConfirmCampQrCheckIn: (qr_token) => request('/volunteer/camp-qr/check-in', {
+    method: 'POST',
+    body: JSON.stringify({ qr_token }),
+  }),
 };
