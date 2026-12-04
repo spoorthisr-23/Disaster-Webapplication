@@ -11,10 +11,35 @@ ini_set('display_errors', '0');
 $uri = urldecode(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/');
 $publicDir = __DIR__ . '/public';
 
-// 1. Static file handling: Let PHP built-in server natively stream static files
+// 1. Static file handling: serve from public/ safely whether started with `-t public` or without
+$realPublic = realpath($publicDir);
 $filePath = $publicDir . $uri;
-if ($uri !== '/' && file_exists($filePath) && !is_dir($filePath)) {
-    return false; // Built-in server serves this static file directly with native speed
+$realFile = ($uri !== '/' && file_exists($filePath) && !is_dir($filePath)) ? realpath($filePath) : false;
+if ($realFile && $realPublic && str_starts_with($realFile, $realPublic)) {
+    $docRoot = realpath($_SERVER['DOCUMENT_ROOT'] ?? '') ?: '';
+    if ($docRoot === $realPublic) {
+        return false; // Built-in server with `-t public` serves this static file natively
+    }
+
+    $ext = strtolower(pathinfo($realFile, PATHINFO_EXTENSION));
+    $mimeTypes = [
+        'css' => 'text/css; charset=UTF-8',
+        'js' => 'application/javascript; charset=UTF-8',
+        'mjs' => 'application/javascript; charset=UTF-8',
+        'svg' => 'image/svg+xml',
+        'png' => 'image/png',
+        'jpg' => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'ico' => 'image/x-icon',
+        'woff2' => 'font/woff2',
+        'woff' => 'font/woff',
+        'json' => 'application/json; charset=UTF-8',
+        'html' => 'text/html; charset=UTF-8',
+    ];
+    header('Content-Type: ' . ($mimeTypes[$ext] ?? 'application/octet-stream'));
+    header('Content-Length: ' . filesize($realFile));
+    readfile($realFile);
+    exit(0);
 }
 
 // 2. CORS & Preflight headers for cross-origin or API calls
@@ -27,8 +52,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
     exit(0);
 }
 
-// 2b. Delegate Android & Admin REST API routes directly to standard Laravel routing (public/index.php)
-if (preg_match('#^/api/(emergency-alerts|offline-alerts|volunteer|assignments|v1|admin)(/|$)#', $uri)) {
+// 2b. Delegate Android, Admin & Camp Admin REST API routes directly to standard Laravel routing (public/index.php)
+if (preg_match('#^/api/(emergency-alerts|offline-alerts|volunteer|assignments|v1|admin|camp-admin)(/|$)#', $uri)) {
     if (ob_get_level() > 0) {
         ob_end_clean();
     }
@@ -166,7 +191,7 @@ if (strpos($uri, '/api') === 0) {
         $pat = $stmt->fetch();
 
         if ($pat && !empty($pat['tokenable_id'])) {
-            $uStmt = $pdo->prepare("SELECT id, name, email, role, organization_id FROM users WHERE id = ?");
+            $uStmt = $pdo->prepare("SELECT id, name, email, role, organization_id, shelter_id, volunteer_id FROM users WHERE id = ?");
             $uStmt->execute([$pat['tokenable_id']]);
             $u = $uStmt->fetch();
             if ($u) {
@@ -302,6 +327,8 @@ if (strpos($uri, '/api') === 0) {
                 'email' => $userRow['email'],
                 'role' => $userRow['role'],
                 'organization_id' => $userRow['organization_id'] ? (int) $userRow['organization_id'] : null,
+                'shelter_id' => !empty($userRow['shelter_id']) ? (int) $userRow['shelter_id'] : null,
+                'volunteer_id' => !empty($userRow['volunteer_id']) ? (int) $userRow['volunteer_id'] : null,
                 'organization' => $org,
             ]
         ]);

@@ -17,6 +17,11 @@ class Volunteer extends Model
     protected $fillable = [
         'user_id',
         'volunteer_code',
+        'qr_token',
+        'pin_hash',
+        'pin_expires_at',
+        'pin_attempts',
+        'pin_locked_until',
         'name',
         'phone',
         'skills',
@@ -33,9 +38,16 @@ class Volunteer extends Model
         'created_at',
     ];
 
+    protected $hidden = [
+        'pin_hash',
+    ];
+
     protected $casts = [
         'is_available' => 'boolean',
         'experience_years' => 'integer',
+        'pin_attempts' => 'integer',
+        'pin_expires_at' => 'datetime',
+        'pin_locked_until' => 'datetime',
         'current_latitude' => 'float',
         'current_longitude' => 'float',
         'location_shared_at' => 'datetime',
@@ -74,5 +86,17 @@ class Volunteer extends Model
     public function assignedEmergencyRequests(): HasMany
     {
         return $this->hasMany(EmergencyRequest::class, 'assigned_volunteer_id', 'volunteer_id');
+    }
+
+    public function attendances(): HasMany
+    {
+        return $this->hasMany(VolunteerAttendance::class, 'volunteer_id', 'volunteer_id')
+            ->orderByDesc('check_in_at');
+    }
+
+    public function tasks(): HasMany
+    {
+        return $this->hasMany(VolunteerTask::class, 'volunteer_id', 'volunteer_id')
+            ->orderByDesc('id');
     }
 }
