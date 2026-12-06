@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use App\Enums\UserRole;
 
 class User extends Authenticatable
 {
@@ -57,4 +58,22 @@ class User extends Authenticatable
     {
         return $this->role === 'organization';
     }
+
+    public function hasRole(UserRole $role): bool
+    {
+        return $this->role === $role->value;
+    }
+    public function hasPermission(string $permission): bool
+    {
+        $role = $this->role;
+
+        if ($role === 'organization') {
+            $role = $this->organization?->type;
+        }
+
+        $permissions = config("role_permissions.{$role}", []);
+
+        return in_array($permission, $permissions, true);
+    }
+
 }
