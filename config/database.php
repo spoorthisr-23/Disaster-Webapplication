@@ -10,6 +10,17 @@ $mysqlSslVerifyAttr = defined($pdoMysqlClass . '::ATTR_SSL_VERIFY_SERVER_CERT')
     ? constant($pdoMysqlClass . '::ATTR_SSL_VERIFY_SERVER_CERT')
     : (defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT') ? constant('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT') : 1014);
 
+$configuredSslCa = env('MYSQL_ATTR_SSL_CA');
+$useMysqlSsl = ($configuredSslCa && file_exists($configuredSslCa))
+    || str_contains((string) env('DB_HOST', ''), 'tidbcloud.com');
+$resolvedMysqlSslCa = ($configuredSslCa && file_exists($configuredSslCa))
+    ? $configuredSslCa
+    : ($useMysqlSsl && file_exists(base_path('config/cacert.pem')) ? base_path('config/cacert.pem') : null);
+$mysqlSslOptions = extension_loaded('pdo_mysql') ? array_filter([
+    $mysqlSslCaAttr => $resolvedMysqlSslCa,
+    $mysqlSslVerifyAttr => $resolvedMysqlSslCa ? env('MYSQL_ATTR_SSL_VERIFY', false) : null,
+], fn($val) => $val !== null) : [];
+
 return [
 
     /*
@@ -66,10 +77,7 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
-                $mysqlSslCaAttr => (env('MYSQL_ATTR_SSL_CA') && file_exists(env('MYSQL_ATTR_SSL_CA'))) ? env('MYSQL_ATTR_SSL_CA') : (file_exists(base_path('config/cacert.pem')) ? base_path('config/cacert.pem') : null),
-                $mysqlSslVerifyAttr => env('MYSQL_ATTR_SSL_VERIFY', false),
-            ], fn($val) => $val !== null) : [],
+            'options' => $mysqlSslOptions,
         ],
 
         'mariadb' => [
@@ -87,10 +95,7 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
-                $mysqlSslCaAttr => (env('MYSQL_ATTR_SSL_CA') && file_exists(env('MYSQL_ATTR_SSL_CA'))) ? env('MYSQL_ATTR_SSL_CA') : (file_exists(base_path('config/cacert.pem')) ? base_path('config/cacert.pem') : null),
-                $mysqlSslVerifyAttr => env('MYSQL_ATTR_SSL_VERIFY', false),
-            ], fn($val) => $val !== null) : [],
+            'options' => $mysqlSslOptions,
         ],
 
         'pgsql' => [

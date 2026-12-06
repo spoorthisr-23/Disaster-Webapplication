@@ -2,8 +2,10 @@
 
 namespace App\Providers;
 
+use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
@@ -65,6 +67,18 @@ class AppServiceProvider extends ServiceProvider
             $actor = $request->user()?->volunteer_id ?? $request->user()?->id ?? $request->ip();
 
             return Limit::perMinute(15)->by('vol-camp-qr:' . $actor);
+        });
+
+        Gate::define('viewApiDocs', function (?User $user = null): bool {
+            if (app()->environment('local', 'testing')) {
+                return true;
+            }
+
+            if (filter_var(env('OPENAPI_DOCS_ENABLED', false), FILTER_VALIDATE_BOOL)) {
+                return true;
+            }
+
+            return $user !== null && $user->isAdmin();
         });
     }
 }
