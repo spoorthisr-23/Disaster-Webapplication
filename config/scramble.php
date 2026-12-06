@@ -38,7 +38,7 @@ return [
      */
     'cache' => [
         'key' => 'scramble.openapi',
-        'store' => 'file',
+        'store' => env('SCRAMBLE_CACHE_STORE', env('CACHE_STORE', 'file')),
     ],
 
     /*
@@ -118,7 +118,10 @@ return [
      * ],
      * ```
      */
-    'servers' => null,
+    'servers' => [
+        'Current' => 'api',
+        'Production (Wasmer Edge)' => 'https://webapp.wasmer.app/api',
+    ],
 
     /**
      * Determines how Scramble stores the descriptions of enum cases.

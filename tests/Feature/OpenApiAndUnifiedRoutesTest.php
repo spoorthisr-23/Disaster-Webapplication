@@ -25,6 +25,8 @@ class OpenApiAndUnifiedRoutesTest extends TestCase
         $this->assertIsArray($spec);
         $this->assertStringStartsWith('3.1', (string) ($spec['openapi'] ?? ''));
         $this->assertSame('Disaster Relief Open API', $spec['info']['title'] ?? null);
+        $serverUrls = array_column($spec['servers'] ?? [], 'url');
+        $this->assertContains('https://webapp.wasmer.app/api', $serverUrls);
         $this->assertArrayHasKey('/v1/shelters', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/v1/disaster-events', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/emergency-alerts', $spec['paths'] ?? []);
@@ -144,11 +146,11 @@ class OpenApiAndUnifiedRoutesTest extends TestCase
     public function test_cors_allows_configured_origin_and_blocks_wildcard(): void
     {
         $allowed = $this->withHeaders([
-            'Origin' => 'http://localhost:3000',
+            'Origin' => 'https://webapp.wasmer.app',
             'Access-Control-Request-Method' => 'GET',
         ])->options('/api/v1/shelters');
 
-        $allowed->assertHeader('Access-Control-Allow-Origin', 'http://localhost:3000');
+        $allowed->assertHeader('Access-Control-Allow-Origin', 'https://webapp.wasmer.app');
 
         $disallowed = $this->withHeaders([
             'Origin' => 'https://untrusted-origin.example',
