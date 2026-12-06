@@ -1,0 +1,155 @@
+# Disaster Relief Management — Open API Usage & Rules (`api.md`)
+
+**Backend Stack:** Laravel 13 (`routes/api.php`) · Laravel Sanctum v4 · Eloquent ORM · MySQL / TiDB Cloud  
+**OpenAPI Specification:** OpenAPI `3.1.2` via Dedoc Scramble (`API_VERSION=1.0.0`)
+
+---
+
+## 1. Base URLs & Interactive Documentation
+
+| Resource | Local URL | Purpose |
+|---|---|---|
+| **REST API Base** | `http://127.0.0.1:8000/api` | Unified Laravel API entry point |
+| **Interactive API Docs UI** | `http://127.0.0.1:8000/docs/api` | Interactive OpenAPI 3.1 explorer |
+| **OpenAPI 3.1 JSON Spec** | `http://127.0.0.1:8000/docs/api.json` | Schema for Android Retrofit / Apple Swift OpenAPI codegen |
+| **Health Check** | `http://127.0.0.1:8000/up` | Application uptime probe |
+
+### Local Multi-Device & Server Testing Rules
+- **LAN Device Access (Android / iPhone on same Wi-Fi):** Start PHP bound to all interfaces instead of loopback:
+  ```powershell
+  php -S 0.0.0.0:8000 server.php
+  ```
+  Android Emulators can also reach `127.0.0.1:8000` via `http://10.0.2.2:8000/api`.
+- **HTTPS Requirement (Apple ATS & External Webhooks):** Production traffic **must** use HTTPS/TLS 1.3. For local iOS hardware testing or external server callbacks, wrap `http://127.0.0.1:8000` behind an HTTPS tunnel (`cloudflared` or `ngrok`).
+- **Database Isolation Rule:** External apps (Android, iOS) and external servers **must never** connect directly to MySQL (`3306`). All reads and writes go strictly through the Laravel REST API.
+
+---
+
+## 2. Required Headers, Payload Limits & CORS Rules
+
+### Request Headers
+- `Accept: application/json` *(mandatory on all requests so errors serialize as JSON)*
+- `Content-Type: application/json` *(mandatory on `POST`, `PUT`, `PATCH` JSON bodies)*
+- `Authorization: Bearer <plainTextToken>` *(mandatory on `auth:sanctum` protected routes; omit on public routes)*
+
+### Payload Size Limits (`LimitJsonPayloadSize` Middleware)
+- **Standard JSON endpoints:** Maximum **`64 KB`** body (`413 Payload Too Large` if exceeded).
+- **Offline P2P batch sync (`/api/offline-alerts/sync`):** Maximum **`512 KB`** body and **`1–50`** alert items per batch.
+
+### CORS Rules (`config/cors.php`)
+- Browser origins are restricted via `CORS_ALLOWED_ORIGINS` in `.env` (default: `http://localhost:3000,http://127.0.0.1:8000,http://localhost:8000`).
+- Wildcard origin (`*`) with credentials is prohibited.
+- Native Android (`OkHttp`/`Retrofit`), Apple (`URLSession`), and server-to-server HTTP clients are unaffected by browser CORS rules.
+- Allowed request headers: `Origin, Content-Type, Accept, Authorization, X-Requested-With, X-API-Key, Idempotency-Key`.
+
+### Docs Visibility Rule (`viewApiDocs` Gate)
+- `/docs/api` and `/docs/api.json` are enabled automatically when `APP_ENV` is `local` or `testing`.
+- In production, access is restricted (`403`) unless `OPENAPI_DOCS_ENABLED=true` is set or the authenticated user has `role = admin`.
+
+---
+
+## 3. Authentication & Role-Based Access Rules
+
+### 3.1 Token Issuance & Lifecycle
+| Client Type | Login / Registration Endpoint | Login Identifier | Token Lifecycle |
+|---|---|---|---|
+| **Web Portal (Admin, Organization, Camp Admin)** | `POST /api/login` | `email` + `password` | Sanctum Bearer token (`auth-session-token`); revoke current token via `POST /api/logout` |
+| **Mobile Volunteer (Android & Apple)** | `POST /api/volunteer/register`, `POST /api/volunteer/login` | `identifier` or `email` (`email`, `VOL-YYYY-NNNN`, or numeric `volunteer_id`) + `password` | Sanctum Bearer token; `POST /api/volunteer/logout` revokes active token; `POST /api/volunteer/reset-password` revokes **all** tokens across devices |
+
+### 3.2 Role Access Matrix
+| Role | Permitted Scope | Forbidden Scope |
+|---|---|---|
+| **Public / Citizen (No Token)** | `POST /api/emergency-alerts`, `GET /api/emergency-alerts/track/{trackingCode}`, `POST /api/offline-alerts/sync`, `GET /api/v1/disaster-events*`, `GET /api/v1/shelters*`, citizen web `/api/emergency-requests*` | Authenticated `/api/v1/*` mutations, volunteer tasks, admin/camp portals |
+| **Volunteer (`volunteer`)** | Own profile, availability, voluntary GPS, own assignments (`accept`, `reject`, `status`), assigned camps, field reports, Camp QR preview/check-in, duty start/checkout, status updates on **assigned** alerts only | Creating disasters/shelters/assignments (`403`), modifying another volunteer's tasks (`403`), `/api/admin/*`, `/api/camp-admin/*` |
+| **Organization (`organization`)** | Scoped `/api/organization/*` dashboard, inventory, volunteer dispatch, shelter occupancy, `/api/assignments`, `/api/v1/disaster-events`, `/api/v1/shelters`, `/api/v1/emergency-alerts` | Cross-organization data (`403`/`404`), `/api/admin/*` |
+| **Camp Admin (`camp_admin` / `camp_head`)** | Scoped strictly to assigned `shelter_id` under `/api/camp-admin/*` (overview, occupancy, capacity requests, volunteer tasks, 60s Camp QR generation, PIN/QR verification, attendance duty control, supplies, map) | Other camps' data (`403`), `/api/admin/*` |
+| **System Admin (`admin`)** | Full `/api/admin/*` system-wide management, all `/api/v1/*` management routes, organization switching via `?organization_id=` | — |
+
+---
+
+## 4. Response Envelope & Error Handling Rules
+
+### 4.1 Standardized Open API Envelope (`/api/v1/*`, `/api/volunteer/*`, `/api/assignments/*`, `/api/emergency-alerts*`, `/api/offline-alerts/sync`)
+Every response — success or error — uses:
+```json
+{
+  "success": true,
+  "message": "Human-readable status message.",
+  "data": {},
+  "errors": null
+}
+```
+On validation or authorization failure (`bootstrap/app.php`), `success` is `false`, `data` is `null`, and `errors` contains field-level arrays (for `422`/`413`) or `null`.
+
+### 4.2 Legacy Web Portal Routes
+Web SPA endpoints (`/api/login`, `/api/me`, `/api/organization/*`, `/api/shelters`, `/api/resources`, `/api/volunteers`, `/api/distributions`, `/api/disaster-events`, `/api/emergency-requests*`) return legacy JSON structures expected by the React web portal while still executing through Laravel validation and Sanctum middleware.
+
+### 4.3 HTTP Status Codes
+| Status | Meaning | Common Cause |
+|---|---|---|
+| `200 OK` | Request succeeded | Successful read, update, or idempotent retry |
+| `201 Created` | Resource created | First-time SOS creation, volunteer registration, shelter/event creation |
+| `401 Unauthorized` | Authentication failed | Missing, invalid, or revoked Bearer token |
+| `403 Forbidden` | Insufficient permissions | Role mismatch, deactivated user (`is_active = false`), or cross-camp/volunteer access |
+| `404 Not Found` | Resource missing | Unknown tracking code, missing ID, or unknown route |
+| `409 Conflict` | State conflict | Busy volunteer/SOS double assignment, duplicate pending phone SOS, or already-used Camp QR |
+| `413 Payload Too Large` | Body limit exceeded | Request body > `64 KB` (or > `512 KB` on offline sync) |
+| `422 Unprocessable Entity` | Validation/domain rule error | Invalid field, occupancy > capacity, expired/revoked Camp QR, invalid status transition |
+| `429 Too Many Requests` | Rate limit or flood guard | Throttle limit exceeded or identical SOS flood within 10 seconds |
+
+---
+
+## 5. Rate Limiting Rules (`AppServiceProvider`)
+
+| Limiter Name | Limit | Keyed By | Applied Routes |
+|---|---|---|---|
+| `public-sos` | `10/min` and `60/hr` | Client IP | `POST /api/emergency-alerts` (+ 10s duplicate fingerprint cache lock) |
+| `offline-sync` | `20/min` | Client IP | `POST /api/offline-alerts/sync` |
+| `public-read` | `60/min` | Client IP | `GET /api/emergency-alerts/track/{trackingCode}`, `GET /api/v1/disaster-events*`, `GET /api/v1/shelters*` |
+| `volunteer-auth` | `5/min` | IP + identifier | `POST /api/volunteer/register`, `login`, `reset-password` |
+| `volunteer-password-reset` | `3/10min` | IP + identifier | `POST /api/volunteer/forgot-password` |
+| `camp-verify` | `15/min` | User ID or IP | `POST /api/camp-admin/verify` |
+| `camp-qr-generate` | `20/min` | User ID or IP | `POST /api/camp-admin/qr/generate` |
+| `volunteer-camp-qr` | `15/min` | Volunteer/User ID or IP | `POST /api/volunteer/camp-qr/preview`, `POST /api/volunteer/camp-qr/check-in` |
+
+---
+
+## 6. Domain & Integrity Rules
+
+1. **Idempotent SOS & Offline Sync (`client_message_id`):**
+   - `client_message_id` must match `^[A-Za-z0-9._:-]+$` (max 100 chars).
+   - Retrying the same `client_message_id` returns the existing `tracking_code` (`200 OK` on `/api/emergency-alerts`, `sync_status: "duplicate"` on `/api/offline-alerts/sync`) without creating duplicate database rows.
+2. **Mass Assignment Protection:**
+   - Client-supplied `status`, `tracking_code`, `received_at`, `synced_at`, or `assigned_volunteer_id` on public SOS endpoints are ignored; new public alerts always start at `status = "submitted"`.
+3. **Emergency Alert Lifecycle:**
+   - Allowed flow: `submitted` → `pending` → `assigned` → `accepted` → `in_progress` → `resolved`.
+4. **Shelter Capacity Guard:**
+   - `current_occupancy` can never exceed `capacity` (`422` otherwise).
+   - Updating occupancy to `capacity` automatically sets `status = "FULL"`; lowering below `capacity` re-opens `"FULL"` shelters to `"OPEN"`.
+5. **Dynamic 60-Second Camp QR & Volunteer Attendance:**
+   - Camp Admins generate rotating 60-second `CQR-...` tokens stored as SHA-256 hashes in `camp_qr_sessions`.
+   - Volunteers must be assigned/authorized for that shelter (`403` if not), can redeem a given QR session only once (`409`), and follow `checked_in` → `on_duty` (`start-duty`) → `checked_out` (`check-out`).
+6. **Transaction & Row Locking:**
+   - Inventory deductions, shelter occupancy reservations, and QR check-ins execute inside `DB::transaction()` with row-level locks (`lockForUpdate()`).
+
+---
+
+## 7. Core Endpoint Summary
+
+- **Public Citizen & Offline Sync:** `POST /api/emergency-alerts`, `GET /api/emergency-alerts/track/{trackingCode}`, `POST /api/offline-alerts/sync`
+- **Public Reads (`/api/v1/*`):** `GET /api/v1/disaster-events`, `GET /api/v1/disaster-events/{id}`, `GET /api/v1/shelters`, `GET /api/v1/shelters/nearby?lat=&lng=&radius_km=`, `GET /api/v1/shelters/{id}`
+- **Protected v1 Operations (`auth:sanctum`):** `GET /api/v1/emergency-alerts`, `GET /api/v1/emergency-alerts/{id}`, `PATCH /api/v1/emergency-alerts/{id}/status`, `POST|PATCH /api/v1/disaster-events*`, `POST /api/v1/shelters`, `PATCH /api/v1/shelters/{id}/occupancy`
+- **Mobile Volunteer (`/api/volunteer/*` & `/api/assignments/*`):** `register`, `login`, `forgot-password`, `reset-password`, `logout`, `profile`, `availability`, `location`, `assignments`, `camps`, `reports`, `dashboard`, `qr-pin`, `pin/regenerate`, `attendance*`, `camp-qr/preview`, `camp-qr/check-in`, `assignments/*`
+- **Web Portals:** `/api/login`, `/api/me`, `/api/logout`, `/api/organization/*`, `/api/admin/*`, `/api/camp-admin/*`
+
+For full request/response schemas and live try-it-out testing, open **`/docs/api`** or fetch **`/docs/api.json`**. See also [`docs/ANDROID_API_CONTRACT.md`](docs/ANDROID_API_CONTRACT.md) for detailed Android DTO examples.
+
+---
+
+## 8. Planned Server-to-Server & Push Extensions (Next Phases)
+
+When ready to implement Phases 2, 3, and 5 of the backend roadmap, the following endpoints and headers will extend this contract without breaking existing v1 mobile/web clients:
+- **Server-to-Server Auth:** `X-API-Key: <prefix.secret>` backed by an `api_clients` registry with per-client scopes and rate limits.
+- **Incremental Sync & Idempotency:** `?updated_since=<ISO-8601>` + cursor pagination on `/api/v1/*` list routes, plus `Idempotency-Key` header support on server writes.
+- **Signed Outbound Webhooks:** `HMAC-SHA256` signed webhooks (`X-Webhook-Signature`) dispatched via Laravel `queue:work`.
+- **Mobile Push Registration:** Unified `POST /api/v1/devices` and `DELETE /api/v1/devices/{token}` for Android (FCM) and Apple iOS (APNs/FCM).

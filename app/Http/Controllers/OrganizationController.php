@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class OrganizationController extends Controller
 {
@@ -177,6 +178,16 @@ class OrganizationController extends Controller
             })
             ->get();
 
+        $shelterRequests = $allRequests->filter(function ($req) {
+            $type = (string) ($req->request_type ?? '');
+
+            return stripos($type, 'shelter') !== false
+                || in_array($type, ['shelter_expansion', 'new_shelter_request'], true);
+        })->values();
+
+        $shelterSummary = $this->buildShelterSummary($shelters);
+        $recentActivities = $this->buildRecentActivities($allRequests, $allDistributions, $volunteers);
+
         return response()->json([
             'organization' => [
                 'id' => $org->id,
@@ -189,9 +200,13 @@ class OrganizationController extends Controller
             'statistics' => $this->buildMainStatistics($allRequests, $allDistributions, $volunteers, $resources),
             'inventory' => $this->buildInventorySummary($resources),
             'volunteers' => $this->buildVolunteerSummary($volunteers),
-            'camps_and_shelters' => $this->buildShelterSummary($shelters),
+            'camps_and_shelters' => $shelterSummary,
+            'shelters' => $shelterSummary,
+            'shelter_requests' => $shelterRequests,
             'distributions' => $this->buildDistributionSummary($allDistributions),
-            'recent_activities' => $this->buildRecentActivities($allRequests, $allDistributions, $volunteers),
+            'emergency_requests' => $allRequests,
+            'recent_activities' => $recentActivities,
+            'recent_activity' => $recentActivities,
             'map_data' => $this->buildMapData($shelters, $resources, $allRequests, $disasterEvents, $volunteers),
         ]);
     }
@@ -640,16 +655,78 @@ class OrganizationController extends Controller
         $validated['organization_id'] = $org->id;
         $validated['distributed_at'] = now();
 
-        if ($validated['delivery_status'] === 'completed') {
-            Resource::where('resource_id', $validated['resource_id'])
-                ->decrement('quantity_available', $validated['quantity_distributed']);
-        }
+        $distribution = DB::transaction(function () use ($validated) {
+            if ($validated['delivery_status'] === 'completed') {
+                $resource = Resource::where('resource_id', $validated['resource_id'])
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-        $distribution = Distribution::create($validated);
+                $resource->quantity_available = max(0, (int) $resource->quantity_available - (int) $validated['quantity_distributed']);
+                $resource->last_updated = now();
+                $resource->save();
+            }
+
+            return Distribution::create($validated);
+        });
 
         return response()->json([
             'message' => 'Distribution dispatch logged successfully.',
             'distribution' => $distribution,
+        ], 201);
+    }
+
+    /**
+     * Request a new shelter designation or shelter capacity expansion from Central Administration.
+     */
+    public function storeShelterRequest(Request $request): JsonResponse
+    {
+        $org = $this->resolveOrganization($request);
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'request_type' => 'nullable|in:shelter_expansion,new_shelter_request',
+            'shelter_id' => 'nullable|integer|exists:shelters,shelter_id',
+            'shelter_name' => 'nullable|string|max:150',
+            'requested_capacity' => 'required|integer|min:1|max:50000',
+            'area' => 'nullable|string|max:255',
+            'reason' => 'nullable|string|max:2000',
+            'contact_person' => 'nullable|string|max:255',
+            'contact_phone' => 'nullable|string|max:30',
+        ]);
+
+        $type = $validated['request_type'] ?? 'shelter_expansion';
+        $shelterName = trim((string) ($validated['shelter_name'] ?? 'Evacuation Shelter'));
+        $requestedCap = (int) $validated['requested_capacity'];
+        $area = trim((string) ($validated['area'] ?? ($org->area ?? 'Coastal Sector')));
+        $reason = trim((string) ($validated['reason'] ?? 'Shelter capacity expansion requested for incoming evacuees.'));
+        $contact = trim((string) ($validated['contact_person'] ?? ($user?->name ?? $org->name)));
+        $phone = trim((string) ($validated['contact_phone'] ?? ($org->phone ?? '')));
+
+        $title = $type === 'new_shelter_request'
+            ? "New Shelter Designation Request: {$shelterName}"
+            : "Shelter Capacity Expansion: {$shelterName} (+{$requestedCap} spaces)";
+
+        $disasterId = DisasterEvent::query()->orderBy('id')->value('id');
+
+        $emergencyRequest = EmergencyRequest::create([
+            'request_number' => 'REQ-' . now()->format('Y') . '-' . Str::upper(Str::random(4)),
+            'disaster_event_id' => $disasterId,
+            'request_type' => $title,
+            'description' => $reason,
+            'location_name' => $area,
+            'shelter_id' => $validated['shelter_id'] ?? null,
+            'people_affected' => $requestedCap,
+            'priority' => 'high',
+            'requester_name' => $contact,
+            'requester_phone' => $phone !== '' ? $phone : null,
+            'status' => 'pending_approval',
+            'organization_id' => $org->id,
+        ]);
+
+        return response()->json([
+            'message' => 'Shelter request submitted to Central Administration for review.',
+            'request' => $emergencyRequest,
+            'data' => $emergencyRequest,
         ], 201);
     }
 }

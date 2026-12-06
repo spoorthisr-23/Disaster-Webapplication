@@ -27,6 +27,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/organization/resources', [OrganizationController::class, 'storeResource']);
     Route::put('/organization/resources/{id}', [OrganizationController::class, 'updateResource']);
     Route::put('/organization/shelters/{id}/occupancy', [OrganizationController::class, 'updateShelterOccupancy']);
+    Route::post('/organization/shelter-requests', [OrganizationController::class, 'storeShelterRequest']);
     Route::post('/organization/distributions', [OrganizationController::class, 'storeDistribution']);
 
     // Scoped queries for logged-in organization

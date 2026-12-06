@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\DisasterEvent;
 use App\Models\EmergencyRequest;
 use App\Models\Shelter;
 use Illuminate\Http\JsonResponse;
@@ -58,7 +59,7 @@ class EmergencyRequestController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'disaster_event_id' => 'required|integer|exists:disaster_events,id',
+            'disaster_event_id' => 'nullable|integer|exists:disaster_events,id',
             'request_type' => 'required|string|max:100',
             'description' => 'nullable|string',
             'location_name' => 'required|string|max:255',
@@ -68,6 +69,10 @@ class EmergencyRequestController extends Controller
             'requester_name' => 'required|string|max:255',
             'requester_phone' => 'nullable|string|max:30',
         ]);
+
+        if (empty($validated['disaster_event_id'])) {
+            $validated['disaster_event_id'] = DisasterEvent::query()->orderBy('id')->value('id');
+        }
 
         if (!empty($validated['requester_phone'])) {
             $duplicate = EmergencyRequest::where('requester_phone', $validated['requester_phone'])
@@ -130,7 +135,10 @@ class EmergencyRequestController extends Controller
         $emergencyRequest->load('shelter');
 
         return response()->json([
+            'status' => 'success',
             'message' => 'Emergency request created successfully.',
+            'tracking_code' => $emergencyRequest->request_number,
+            'request' => $emergencyRequest,
             'data' => $emergencyRequest,
         ], 201);
     }
@@ -229,34 +237,62 @@ class EmergencyRequestController extends Controller
     }
 
     /**
-     * Public search by tracking code (e.g. REQ-XXXXXXXX) for Citizen tracking page.
+     * Public search by tracking code (e.g. REQ-XXXXXXXX) or numeric ID for Citizen tracking page.
      */
     public function trackByCode(string $code): JsonResponse
     {
-        $request = EmergencyRequest::with('shelter')
-            ->where('request_number', trim($code))
-            ->first();
+        $trimmed = trim($code);
+        $query = EmergencyRequest::with(['shelter', 'disasterEvent'])
+            ->where('request_number', $trimmed);
+
+        if (ctype_digit($trimmed)) {
+            $query->orWhere('id', (int) $trimmed);
+        }
+
+        $request = $query->first();
 
         if (!$request) {
             return response()->json([
+                'status' => 'error',
                 'message' => 'Emergency request not found for tracking code: ' . $code,
             ], 404);
         }
 
+        $normalizedStatus = strtolower((string) ($request->status ?? 'pending'));
+        $currentStep = 1;
+        if (in_array($normalizedStatus, ['verified', 'approved'], true)) {
+            $currentStep = 2;
+        } elseif (in_array($normalizedStatus, ['in_progress', 'dispatched', 'assigned', 'accepted'], true)) {
+            $currentStep = 3;
+        } elseif (in_array($normalizedStatus, ['completed', 'resolved', 'fulfilled', 'closed'], true)) {
+            $currentStep = 4;
+        }
+
         return response()->json([
-            'request_number' => $request->request_number,
-            'status' => $request->status,
-            'request_type' => $request->request_type,
-            'location_name' => $request->location_name,
-            'people_affected' => $request->people_affected,
-            'priority' => $request->priority,
-            'shelter' => $request->shelter ? [
-                'shelter_name' => $request->shelter->shelter_name,
-                'area' => $request->shelter->area,
-                'status' => $request->shelter->status,
-            ] : null,
-            'created_at' => $request->created_at,
-            'updated_at' => $request->updated_at,
+            'status' => 'success',
+            'data' => [
+                'id' => $request->id,
+                'request_number' => $request->request_number,
+                'status' => $request->status,
+                'current_step' => $currentStep,
+                'request_type' => $request->request_type,
+                'description' => $request->description,
+                'location_name' => $request->location_name,
+                'people_affected' => $request->people_affected,
+                'priority' => $request->priority,
+                'requester_name' => $request->requester_name,
+                'requester_phone' => $request->requester_phone,
+                'disaster_title' => $request->disasterEvent?->title,
+                'shelter_name' => $request->shelter?->shelter_name,
+                'shelter_location' => $request->shelter?->area,
+                'shelter' => $request->shelter ? [
+                    'shelter_name' => $request->shelter->shelter_name,
+                    'area' => $request->shelter->area,
+                    'status' => $request->shelter->status,
+                ] : null,
+                'created_at' => $request->created_at,
+                'updated_at' => $request->updated_at,
+            ],
         ]);
     }
 }
