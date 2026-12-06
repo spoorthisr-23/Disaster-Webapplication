@@ -7,12 +7,13 @@
 
 ## 1. Base URLs & Interactive Documentation
 
-| Resource | Local URL | Purpose |
-|---|---|---|
-| **REST API Base** | `http://127.0.0.1:8000/api` | Unified Laravel API entry point |
-| **Interactive API Docs UI** | `http://127.0.0.1:8000/docs/api` | Interactive OpenAPI 3.1 explorer |
-| **OpenAPI 3.1 JSON Spec** | `http://127.0.0.1:8000/docs/api.json` | Schema for Android Retrofit / Apple Swift OpenAPI codegen |
-| **Health Check** | `http://127.0.0.1:8000/up` | Application uptime probe |
+| Resource | Production (Wasmer Edge) | Local URL | Purpose |
+|---|---|---|---|
+| **Web Portal** | `https://webapp.wasmer.app/` | `http://127.0.0.1:8000/` | React 19 Emergency Operations Portal |
+| **REST API Base** | `https://webapp.wasmer.app/api` | `http://127.0.0.1:8000/api` | Unified Laravel API entry point |
+| **Interactive API Docs UI** | `https://webapp.wasmer.app/docs/api` | `http://127.0.0.1:8000/docs/api` | Interactive OpenAPI 3.1 explorer |
+| **OpenAPI 3.1 JSON Spec** | `https://webapp.wasmer.app/docs/api.json` | `http://127.0.0.1:8000/docs/api.json` | Schema for Android Retrofit / Apple Swift OpenAPI codegen |
+| **Health Check** | `https://webapp.wasmer.app/up` | `http://127.0.0.1:8000/up` | Application uptime probe |
 
 ### Local Multi-Device & Server Testing Rules
 - **LAN Device Access (Android / iPhone on same Wi-Fi):** Start PHP bound to all interfaces instead of loopback:
@@ -37,7 +38,7 @@
 - **Offline P2P batch sync (`/api/offline-alerts/sync`):** Maximum **`512 KB`** body and **`1–50`** alert items per batch.
 
 ### CORS Rules (`config/cors.php`)
-- Browser origins are restricted via `CORS_ALLOWED_ORIGINS` in `.env` (default: `http://localhost:3000,http://127.0.0.1:8000,http://localhost:8000`).
+- Browser origins are restricted via `CORS_ALLOWED_ORIGINS` in `.env` / `app.yaml` (default: `https://webapp.wasmer.app,http://localhost:3000,http://127.0.0.1:8000,http://localhost:8000`).
 - Wildcard origin (`*`) with credentials is prohibited.
 - Native Android (`OkHttp`/`Retrofit`), Apple (`URLSession`), and server-to-server HTTP clients are unaffected by browser CORS rules.
 - Allowed request headers: `Origin, Content-Type, Accept, Authorization, X-Requested-With, X-API-Key, Idempotency-Key`.
