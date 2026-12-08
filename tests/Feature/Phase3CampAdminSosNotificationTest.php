@@ -291,4 +291,89 @@ class Phase3CampAdminSosNotificationTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('sos_requests.0.tracking_code', $cancelAlert->request_number);
     }
+
+    public function test_reassigning_camp_admin_to_another_camp_isolates_notifications_and_auth_shelter(): void
+    {
+        $s = $this->seedTwoCampsScenario();
+        $adminToken = $s['mainAdmin']->createToken('main')->plainTextToken;
+        $tokenA = $s['campAdminA']->createToken('ca')->plainTextToken;
+
+        // 1. SOS submitted near Camp A triggers unread notification for Camp Admin A
+        $sosA = $this->postJson('/api/v1/sos-requests', [
+            'client_message_id' => 'phase3-reassign-camp-a',
+            'latitude' => 13.1145,
+            'longitude' => 80.2405,
+            'location_name' => 'North District Street',
+            'priority' => 'critical',
+        ])->assertStatus(201);
+
+        $notifRes = $this->asToken($tokenA)->getJson('/api/camp-admin/notifications')
+            ->assertStatus(200)
+            ->assertJsonPath('unread_count', 1)
+            ->assertJsonPath('camp.shelter_id', $s['campA']->shelter_id);
+        $campANotifId = $notifRes->json('notifications.0.id');
+
+        // 2. Main Admin reassigns Camp Admin A from Camp A to Camp B
+        $this->asToken($adminToken)
+            ->patchJson("/api/admin/users/{$s['campAdminA']->id}/role", [
+                'role' => 'camp_head',
+                'shelter_id' => $s['campB']->shelter_id,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('user.shelter_id', $s['campB']->shelter_id);
+
+        // 3. /api/me reflects new assigned shelter
+        $this->asToken($tokenA)->getJson('/api/me')
+            ->assertStatus(200)
+            ->assertJsonPath('user.shelter_id', $s['campB']->shelter_id)
+            ->assertJsonPath('user.shelter.shelter_name', $s['campB']->shelter_name);
+
+        // 4. Camp A SOS and Camp A notifications must NOT leak into Camp B context
+        $this->asToken($tokenA)->getJson('/api/camp-admin/overview')
+            ->assertStatus(200)
+            ->assertJsonPath('camp.shelter_id', $s['campB']->shelter_id)
+            ->assertJsonPath('metrics.unread_notifications_count', 0);
+
+        $this->asToken($tokenA)->getJson('/api/camp-admin/sos-requests')
+            ->assertStatus(200)
+            ->assertJsonPath('camp.shelter_id', $s['campB']->shelter_id)
+            ->assertJsonPath('unread_notifications_count', 0)
+            ->assertJsonCount(0, 'sos_requests');
+
+        $this->asToken($tokenA)->getJson('/api/camp-admin/notifications')
+            ->assertStatus(200)
+            ->assertJsonPath('camp.shelter_id', $s['campB']->shelter_id)
+            ->assertJsonPath('unread_count', 0)
+            ->assertJsonCount(0, 'notifications');
+
+        $this->asToken($tokenA)->postJson("/api/camp-admin/notifications/{$campANotifId}/read")
+            ->assertStatus(403);
+
+        // 5. SOS submitted near Camp B notifies the reassigned admin under Camp B scope only
+        $sosB = $this->postJson('/api/v1/sos-requests', [
+            'client_message_id' => 'phase3-reassign-camp-b',
+            'latitude' => 12.9718,
+            'longitude' => 77.5948,
+            'location_name' => 'Highland Heights Sector',
+            'priority' => 'high',
+        ])->assertStatus(201);
+
+        $codeB = $sosB->json('data.tracking_code');
+        $this->assertSame($s['campB']->shelter_id, (int) $sosB->json('data.associated_camp.shelter_id'));
+
+        $this->asToken($tokenA)->getJson('/api/camp-admin/notifications')
+            ->assertStatus(200)
+            ->assertJsonPath('unread_count', 1)
+            ->assertJsonPath('notifications.0.tracking_code', $codeB)
+            ->assertJsonPath('notifications.0.shelter_id', $s['campB']->shelter_id);
+
+        $this->asToken($tokenA)->getJson('/api/camp-admin/sos-requests')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'sos_requests')
+            ->assertJsonPath('sos_requests.0.tracking_code', $codeB)
+            ->assertJsonPath('sos_requests.0.associated_camp.shelter_id', $s['campB']->shelter_id);
+
+        // Unused variable guard
+        $this->assertNotEmpty($sosA->json('data.tracking_code'));
+    }
 }

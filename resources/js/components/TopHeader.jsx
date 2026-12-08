@@ -114,7 +114,11 @@ export function TopHeader({
                   {user.name}
                 </p>
                 <p className="text-[10px] text-[#5B6475] leading-none mt-0.5 truncate max-w-[140px]">
-                  {isAdmin ? 'Admin' : user.organization?.name || 'Field Coordinator'}
+                  {isAdmin
+                    ? 'Admin'
+                    : isCampAdmin
+                    ? user.shelter?.shelter_name || 'Camp Operations'
+                    : user.organization?.name || 'Field Coordinator'}
                 </p>
               </div>
             </div>

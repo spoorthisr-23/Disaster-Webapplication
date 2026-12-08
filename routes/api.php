@@ -215,6 +215,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'admin'])->group(function ()
     Route::patch('/organizations/{id}/status', [\App\Http\Controllers\AdminController::class, 'updateOrganizationStatus']);
 
     Route::get('/users', [\App\Http\Controllers\AdminController::class, 'users']);
+    Route::post('/users', [\App\Http\Controllers\AdminController::class, 'storeUser']);
     Route::patch('/users/{id}/status', [\App\Http\Controllers\AdminController::class, 'updateUserStatus']);
     Route::patch('/users/{id}/role', [\App\Http\Controllers\AdminController::class, 'updateUserRole']);
 

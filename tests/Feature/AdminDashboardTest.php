@@ -298,4 +298,135 @@ class AdminDashboardTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('logs.0.category', 'admin');
     }
+
+    public function test_admin_can_create_users_of_any_role_and_enforces_validation(): void
+    {
+        $actors = $this->seedActors();
+        $adminToken = $actors['admin']->createToken('admin')->plainTextToken;
+        $orgToken = $actors['orgUser']->createToken('org')->plainTextToken;
+        $campToken = $actors['campAdmin']->createToken('camp')->plainTextToken;
+
+        // Unauthenticated & non-admin users are rejected
+        $this->postJson('/api/admin/users', [])->assertStatus(401);
+        $this->asToken($orgToken)->postJson('/api/admin/users', [])->assertStatus(403);
+        $this->asToken($campToken)->postJson('/api/admin/users', [])->assertStatus(403);
+
+        // 1. Create Admin user (clears org/shelter bindings)
+        $this->asToken($adminToken)
+            ->postJson('/api/admin/users', [
+                'name' => 'Second Admin',
+                'email' => 'ADMIN2@EXAMPLE.ORG ',
+                'password' => 'AdminPass#123',
+                'role' => 'admin',
+                'organization_id' => $actors['org']->id,
+                'shelter_id' => $actors['shelter']->shelter_id,
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('user.email', 'admin2@example.org')
+            ->assertJsonPath('user.role', 'admin')
+            ->assertJsonPath('user.organization_id', null)
+            ->assertJsonPath('user.shelter_id', null);
+
+        // 2. Create Organization user
+        $this->asToken($adminToken)
+            ->postJson('/api/admin/users', [
+                'name' => 'Org Ops Manager',
+                'email' => 'org.ops@example.org',
+                'password' => 'OrgPass#1234',
+                'role' => 'organization',
+                'organization_id' => $actors['org']->id,
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('user.role', 'organization')
+            ->assertJsonPath('user.organization_id', $actors['org']->id)
+            ->assertJsonPath('user.organization_name', 'Red Cross Relief');
+
+        // 3. Create Camp Admin user (inherits organization_id from shelter)
+        $this->asToken($adminToken)
+            ->postJson('/api/admin/users', [
+                'name' => 'Camp Admin Alpha',
+                'email' => 'camp.alpha@example.org',
+                'password' => 'CampPass#1234',
+                'role' => 'camp_admin',
+                'shelter_id' => $actors['shelter']->shelter_id,
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('user.role', 'camp_admin')
+            ->assertJsonPath('user.shelter_id', $actors['shelter']->shelter_id)
+            ->assertJsonPath('user.organization_id', $actors['org']->id);
+
+        // Verify new Camp Admin can log in and access camp portal
+        $this->app['auth']->forgetGuards();
+        $campLogin = $this->postJson('/api/login', [
+            'email' => 'camp.alpha@example.org',
+            'password' => 'CampPass#1234',
+        ])->assertStatus(200);
+        $this->asToken($campLogin->json('token'))
+            ->getJson('/api/camp-admin/overview')
+            ->assertStatus(200)
+            ->assertJsonPath('camp.shelter_id', $actors['shelter']->shelter_id);
+
+        // 4. Create Camp Head user
+        $this->app['auth']->forgetGuards();
+        $this->asToken($adminToken)
+            ->postJson('/api/admin/users', [
+                'name' => 'Camp Head Beta',
+                'email' => 'camp.beta@example.org',
+                'password' => 'CampPass#5678',
+                'role' => 'camp_head',
+                'shelter_id' => $actors['shelter']->shelter_id,
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('user.role', 'camp_head')
+            ->assertJsonPath('user.shelter_name', $actors['shelter']->shelter_name);
+
+        // 5. Create Volunteer user (auto-provisions Volunteer record & VOL code)
+        $volRes = $this->asToken($adminToken)
+            ->postJson('/api/admin/users', [
+                'name' => 'Field Medic Ravi',
+                'email' => 'medic.ravi@example.org',
+                'password' => 'VolPass#1234',
+                'role' => 'volunteer',
+                'organization_id' => $actors['org']->id,
+                'shelter_id' => $actors['shelter']->shelter_id,
+                'phone' => '+919876500001',
+                'skills' => 'Trauma First Aid, Ambulance',
+                'experience_years' => 4,
+                'assigned_area' => 'North Zone',
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('user.role', 'volunteer');
+
+        $this->assertNotNull($volRes->json('user.volunteer_id'));
+        $this->assertStringStartsWith('VOL-', (string) $volRes->json('user.volunteer_code'));
+
+        // Verify volunteer can authenticate via volunteer login endpoint
+        $this->app['auth']->forgetGuards();
+        $this->postJson('/api/volunteer/login', [
+            'identifier' => 'medic.ravi@example.org',
+            'password' => 'VolPass#1234',
+        ])->assertStatus(200);
+
+        // Validation: duplicate email and missing volunteer phone rejected
+        $this->app['auth']->forgetGuards();
+        $this->asToken($adminToken)
+            ->postJson('/api/admin/users', [
+                'name' => 'Dup Admin',
+                'email' => 'admin2@example.org',
+                'password' => 'AdminPass#123',
+                'role' => 'admin',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['email']);
+
+        $this->asToken($adminToken)
+            ->postJson('/api/admin/users', [
+                'name' => 'No Phone Volunteer',
+                'email' => 'nophone@example.org',
+                'password' => 'VolPass#1234',
+                'role' => 'volunteer',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['phone']);
+    }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Admin\StoreUserRequest;
 use App\Models\AdminActivityLog;
 use App\Models\DisasterEvent;
 use App\Models\Distribution;
@@ -262,28 +263,113 @@ class AdminController extends Controller
             $query->where(fn ($q) => $q->where('name', 'like', $s)->orWhere('email', 'like', $s));
         }
 
-        $users = $query->get()->map(function ($u) {
-            return [
-                'id' => $u->id,
-                'name' => $u->name,
-                'email' => $u->email,
-                'role' => $u->role,
-                'is_active' => $u->is_active !== false,
-                'organization_id' => $u->organization_id,
-                'shelter_id' => $u->shelter_id,
-                'volunteer_id' => $u->volunteer_id,
-                'organization_name' => $u->organization?->name,
-                'shelter_name' => $u->shelter?->shelter_name,
-                'volunteer_code' => $u->volunteer?->volunteer_code,
-                'created_at' => $u->created_at?->toIso8601String(),
-            ];
-        });
+        $users = [];
+        foreach ($query->get() as $u) {
+            /** @var User $u */
+            $users[] = $this->formatUserPayload($u);
+        }
 
         return response()->json([
             'users' => $users,
             'organizations' => Organization::orderBy('name')->get(['id', 'name']),
             'shelters' => Shelter::orderBy('shelter_name')->get(['shelter_id', 'shelter_name', 'area']),
         ]);
+    }
+
+    /**
+     * Create a new user account of any supported role (Admin, Organization, Camp Admin, Volunteer).
+     */
+    public function storeUser(StoreUserRequest $request): JsonResponse
+    {
+        $validated = $request->validated();
+        $role = $validated['role'];
+        $isActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : true;
+
+        $organizationId = $validated['organization_id'] ?? null;
+        $shelterId = $validated['shelter_id'] ?? null;
+
+        if ($role === 'admin') {
+            $organizationId = null;
+            $shelterId = null;
+        } elseif ($role === 'organization') {
+            $shelterId = null;
+        } elseif (in_array($role, ['camp_head', 'camp_admin'], true) && $shelterId && !$organizationId) {
+            $organizationId = Shelter::find($shelterId)?->organization_id;
+        }
+
+        $created = DB::transaction(function () use ($validated, $role, $isActive, $organizationId, $shelterId) {
+            $user = User::create([
+                'name' => trim((string) $validated['name']),
+                'email' => $validated['email'],
+                'password' => $validated['password'],
+                'role' => $role,
+                'is_active' => $isActive,
+                'organization_id' => $organizationId,
+                'shelter_id' => $shelterId,
+            ]);
+
+            if ($role === 'volunteer') {
+                $shelterArea = $shelterId ? Shelter::find($shelterId)?->area : null;
+                $volunteer = Volunteer::create([
+                    'user_id' => $user->id,
+                    'name' => $user->name,
+                    'phone' => trim((string) ($validated['phone'] ?? '')),
+                    'skills' => filled($validated['skills'] ?? null) ? trim((string) $validated['skills']) : 'General Relief',
+                    'experience_years' => (int) ($validated['experience_years'] ?? 0),
+                    'assigned_area' => filled($validated['assigned_area'] ?? null)
+                        ? trim((string) $validated['assigned_area'])
+                        : ($shelterArea ?: 'Unassigned'),
+                    'organization_id' => $organizationId,
+                    'shelter_id' => $shelterId,
+                    'is_available' => true,
+                    'assignment_status' => 'available',
+                    'created_at' => now(),
+                ]);
+
+                $volunteerCode = sprintf('VOL-%s-%04d', now()->format('Y'), $volunteer->volunteer_id);
+                $volunteer->update(['volunteer_code' => $volunteerCode]);
+                $user->update(['volunteer_id' => $volunteer->volunteer_id]);
+            }
+
+            return $user->fresh(['organization', 'shelter', 'volunteer']);
+        });
+
+        $this->logAdminAction(
+            $request,
+            'user_created',
+            'user',
+            $created->id,
+            "Created {$created->role} user '{$created->email}'.",
+            [
+                'role' => $created->role,
+                'organization_id' => $created->organization_id,
+                'shelter_id' => $created->shelter_id,
+                'volunteer_id' => $created->volunteer_id,
+            ]
+        );
+
+        return response()->json([
+            'message' => 'User account created successfully.',
+            'user' => $this->formatUserPayload($created),
+        ], 201);
+    }
+
+    private function formatUserPayload(User $u): array
+    {
+        return [
+            'id' => $u->id,
+            'name' => $u->name,
+            'email' => $u->email,
+            'role' => $u->role,
+            'is_active' => $u->is_active !== false,
+            'organization_id' => $u->organization_id,
+            'shelter_id' => $u->shelter_id,
+            'volunteer_id' => $u->volunteer_id,
+            'organization_name' => $u->organization?->name,
+            'shelter_name' => $u->shelter?->shelter_name,
+            'volunteer_code' => $u->volunteer?->volunteer_code,
+            'created_at' => $u->created_at?->toIso8601String(),
+        ];
     }
 
     /**

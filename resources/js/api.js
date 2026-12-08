@@ -99,6 +99,8 @@ export const api = {
   adminUpdateOrganizationStatus: (id, status) =>
     request(`/admin/organizations/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   adminUsers: (params = '') => request(`/admin/users${params}`),
+  adminCreateUser: (payload) =>
+    request('/admin/users', { method: 'POST', body: JSON.stringify(payload) }),
   adminUpdateUserStatus: (id, is_active) =>
     request(`/admin/users/${id}/status`, { method: 'PATCH', body: JSON.stringify({ is_active }) }),
   adminUpdateUserRole: (id, payload) =>

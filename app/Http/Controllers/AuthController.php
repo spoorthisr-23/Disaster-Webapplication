@@ -20,7 +20,7 @@ class AuthController extends Controller
             'password' => 'required|string',
         ]);
 
-        $user = User::with('organization')->where('email', $validated['email'])->first();
+        $user = User::with(['organization', 'shelter'])->where('email', $validated['email'])->first();
 
         if (!$user || !Hash::check($validated['password'], $user->password)) {
             return response()->json([
@@ -49,6 +49,7 @@ class AuthController extends Controller
                 'shelter_id' => $user->shelter_id,
                 'volunteer_id' => $user->volunteer_id,
                 'organization' => $user->organization,
+                'shelter' => $user->shelter,
             ],
         ]);
     }
@@ -59,7 +60,7 @@ class AuthController extends Controller
     public function me(Request $request): JsonResponse
     {
         $user = $request->user();
-        $user->load('organization');
+        $user->load(['organization', 'shelter']);
 
         return response()->json([
             'user' => $user,

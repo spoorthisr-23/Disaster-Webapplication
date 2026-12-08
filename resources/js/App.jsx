@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { api } from './api';
 import { Sidebar } from './components/Sidebar';
 import { TopHeader } from './components/TopHeader';
 import { DashboardView } from './components/DashboardView';
@@ -51,6 +52,29 @@ export function App() {
   const [isAuthView, setIsAuthView] = useState(() => {
     return window.location.pathname === '/login';
   });
+
+  // Keep stored user profile and assigned camp/org synced with server state
+  useEffect(() => {
+    const token = localStorage.getItem('auth_token');
+    if (!token) return;
+    let cancelled = false;
+    api
+      .getMe()
+      .then((res) => {
+        if (cancelled || !res?.user) return;
+        localStorage.setItem('auth_user', JSON.stringify(res.user));
+        setUser(res.user);
+        setActiveTab((prev) =>
+          ['dashboard', 'camp_admin', 'admin', 'organization'].includes(prev)
+            ? resolveDefaultTabForUser(res.user)
+            : prev
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Listen to popstate for back/forward browser button navigation
   useEffect(() => {

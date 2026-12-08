@@ -12,6 +12,7 @@ use App\Models\Resource;
 use App\Models\Shelter;
 use App\Models\SupplyRequest;
 use App\Models\SupplyRequestItem;
+use App\Models\User;
 use App\Models\Volunteer;
 use App\Models\VolunteerAttendance;
 use App\Models\VolunteerAssignment;
@@ -95,7 +96,7 @@ class CampAdminController extends Controller
                 'pending_resource_requests' => $pendingSupplyCount,
                 'low_stock_alerts' => $lowStockCount,
                 'relevant_pending_sos' => $pendingSosCount,
-                'unread_notifications_count' => $request->user()->unreadNotifications()->count(),
+                'unread_notifications_count' => $this->campNotificationsFor($request->user(), $camp, true)->count(),
             ],
             'recent_activities' => array_slice($this->buildCampActivityFeed($camp), 0, 10),
         ]);
@@ -705,7 +706,7 @@ class CampAdminController extends Controller
         return response()->json([
             'camp' => $this->formatCamp($camp),
             'sos_requests' => $relevant->values(),
-            'unread_notifications_count' => $request->user()->unreadNotifications()->count(),
+            'unread_notifications_count' => $this->campNotificationsFor($request->user(), $camp, true)->count(),
             'recommendations' => CampRecommendation::with('emergencyRequest')
                 ->where('shelter_id', $camp->shelter_id)
                 ->orderByDesc('id')
@@ -765,30 +766,33 @@ class CampAdminController extends Controller
         $user = $request->user();
         $unreadOnly = $request->boolean('unread_only');
 
-        $query = $unreadOnly ? $user->unreadNotifications() : $user->notifications();
-        $items = $query->limit(30)
-            ->get()
+        $campNotifications = $this->campNotificationsFor($user, $camp, $unreadOnly);
+        $items = $campNotifications->take(30)
             ->map(fn ($notification) => $this->notificationService->formatNotification($notification))
             ->values();
 
         return response()->json([
             'camp' => $this->formatCamp($camp),
-            'unread_count' => $user->unreadNotifications()->count(),
+            'unread_count' => $this->campNotificationsFor($user, $camp, true)->count(),
             'notifications' => $items,
         ]);
     }
 
     /**
-     * Mark a single Camp Admin notification as read (enforcing ownership by authenticated user).
+     * Mark a single Camp Admin notification as read (enforcing ownership and active camp scope).
      */
     public function markNotificationRead(Request $request, string $notificationId): JsonResponse
     {
-        $this->resolveAssignedCamp($request);
+        $camp = $this->resolveAssignedCamp($request);
         $user = $request->user();
 
         $notification = $user->notifications()->where('id', $notificationId)->first();
         if (! $notification) {
             return response()->json(['message' => 'Notification not found.'], 404);
+        }
+
+        if ((int) ($notification->data['shelter_id'] ?? 0) !== (int) $camp->shelter_id) {
+            return response()->json(['message' => 'This notification belongs to a different relief camp.'], 403);
         }
 
         if ($notification->read_at === null) {
@@ -798,18 +802,22 @@ class CampAdminController extends Controller
         return response()->json([
             'message' => 'Notification marked as read.',
             'notification' => $this->notificationService->formatNotification($notification->fresh()),
-            'unread_count' => $user->unreadNotifications()->count(),
+            'unread_count' => $this->campNotificationsFor($user, $camp, true)->count(),
         ]);
     }
 
     /**
-     * Mark all unread notifications for the authenticated Camp Admin as read.
+     * Mark all unread notifications for the authenticated Camp Admin's current camp as read.
      */
     public function markAllNotificationsRead(Request $request): JsonResponse
     {
-        $this->resolveAssignedCamp($request);
+        $camp = $this->resolveAssignedCamp($request);
         $user = $request->user();
-        $user->unreadNotifications()->update(['read_at' => now()]);
+        $ids = $this->campNotificationsFor($user, $camp, true)->pluck('id')->all();
+
+        if ($ids !== []) {
+            $user->unreadNotifications()->whereIn('id', $ids)->update(['read_at' => now()]);
+        }
 
         return response()->json([
             'message' => 'All camp notifications marked as read.',
@@ -990,6 +998,8 @@ class CampAdminController extends Controller
 
         $normalizedStatus = strtolower((string) $r->status);
 
+        $associatedShelter = $r->shelter ?? $camp;
+
         return [
             'id' => $r->id,
             'tracking_code' => $r->request_number,
@@ -1005,10 +1015,10 @@ class CampAdminController extends Controller
             'location_name' => $r->location_name,
             'required_resources' => $r->required_resources ?? [],
             'associated_camp' => [
-                'shelter_id' => $camp->shelter_id,
-                'shelter_name' => $camp->shelter_name,
-                'area' => $camp->area,
-                'status' => $camp->status,
+                'shelter_id' => $associatedShelter->shelter_id,
+                'shelter_name' => $associatedShelter->shelter_name,
+                'area' => $associatedShelter->area,
+                'status' => $associatedShelter->status,
                 'distance_km' => $distanceKm,
             ],
             'distance_km' => $distanceKm,
@@ -1123,6 +1133,15 @@ class CampAdminController extends Controller
             'organization_id' => $camp->organization_id,
             'organization_name' => $camp->organization?->name,
         ];
+    }
+
+    private function campNotificationsFor(User $user, Shelter $camp, bool $unreadOnly = false)
+    {
+        $query = $unreadOnly ? $user->unreadNotifications() : $user->notifications();
+
+        return $query->get()
+            ->filter(fn ($notification) => (int) ($notification->data['shelter_id'] ?? 0) === (int) $camp->shelter_id)
+            ->values();
     }
 
     private function hasValidCoords(mixed $lat, mixed $lng): bool

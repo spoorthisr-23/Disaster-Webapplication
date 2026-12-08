@@ -591,6 +591,19 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
           {/* 7. SOS MONITORING & STATUS MANAGEMENT */}
           {activeSection === 'sos' && sosData && (
             <div className="space-y-4 text-xs">
+              {sosData.camp && (
+                <div className="bg-blue-50/70 border border-blue-200 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[#172033]">
+                    <Home className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>
+                      Assigned Camp Scope: <strong>{sosData.camp.shelter_name}</strong> (#{sosData.camp.shelter_id} · {sosData.camp.area || 'Active Camp'})
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-blue-800">
+                    Showing only SOS requests linked to this camp
+                  </span>
+                </div>
+              )}
               <div className="bg-white rounded-2xl border border-[#D8DEE8] p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap gap-3">
                   <select value={sosFilters.severity} onChange={(e) => setSosFilters({ ...sosFilters, severity: e.target.value })} className="h-9 px-3 rounded-xl border border-[#D8DEE8] bg-white">

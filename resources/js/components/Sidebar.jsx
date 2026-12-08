@@ -444,7 +444,11 @@ export function Sidebar({
                     {user.name}
                   </p>
                   <p className="text-[10px] text-[#5B6475] truncate mt-0.5">
-                    {isAdmin ? 'System Administrator' : user.organization?.name || 'Field Coordinator'}
+                    {isAdmin
+                      ? 'System Administrator'
+                      : isCampAdmin
+                      ? user.shelter?.shelter_name || 'Camp Operations'
+                      : user.organization?.name || 'Field Coordinator'}
                   </p>
                 </div>
               </div>
