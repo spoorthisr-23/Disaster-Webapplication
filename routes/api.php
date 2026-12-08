@@ -135,15 +135,11 @@ Route::prefix('volunteer')->group(function () {
         Route::post('/reports', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'storeReport'])
             ->middleware('limit.json:64');
         Route::get('/dashboard', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'dashboard']);
-        Route::get('/qr-pin', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'qrPinStatus']);
+        Route::get('/pin', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'pinStatus']);
         Route::post('/pin/regenerate', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'regeneratePin']);
         Route::get('/attendance', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'attendance']);
         Route::post('/attendance/start-duty', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'startDuty']);
         Route::post('/attendance/check-out', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'checkOut']);
-        Route::post('/camp-qr/preview', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'previewCampQr'])
-            ->middleware('throttle:volunteer-camp-qr');
-        Route::post('/camp-qr/check-in', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'confirmCampQrCheckIn'])
-            ->middleware('throttle:volunteer-camp-qr');
     });
 });
 
@@ -171,6 +167,13 @@ Route::prefix('assignments')->middleware('auth:sanctum')->group(function () {
 });
 
 Route::prefix('v1')->group(function () {
+    Route::post('/sos-requests', [\App\Http\Controllers\Api\EmergencyAlertController::class, 'storeV1'])
+        ->middleware(['limit.json:64', 'throttle:public-sos']);
+    Route::get('/sos-requests/{trackingCode}', [\App\Http\Controllers\Api\EmergencyAlertController::class, 'track'])
+        ->middleware('throttle:public-read');
+    Route::post('/sos-requests/{trackingCode}/cancel', [\App\Http\Controllers\Api\EmergencyAlertController::class, 'cancelPublic'])
+        ->middleware(['limit.json:64', 'throttle:public-sos']);
+
     Route::get('/disaster-events', [\App\Http\Controllers\Api\V1\DisasterEventV1Controller::class, 'index'])
         ->middleware('throttle:public-read');
     Route::get('/disaster-events/{id}', [\App\Http\Controllers\Api\V1\DisasterEventV1Controller::class, 'show'])
@@ -247,8 +250,6 @@ Route::prefix('camp-admin')->middleware(['auth:sanctum', 'camp_admin'])->group(f
     Route::get('/volunteers', [\App\Http\Controllers\CampAdminController::class, 'volunteers']);
     Route::post('/volunteers/{id}/tasks', [\App\Http\Controllers\CampAdminController::class, 'storeTask']);
 
-    Route::post('/qr/generate', [\App\Http\Controllers\CampAdminController::class, 'generateCampQr'])
-        ->middleware('throttle:camp-qr-generate');
     Route::post('/verify', [\App\Http\Controllers\CampAdminController::class, 'verifyIdentity'])
         ->middleware('throttle:camp-verify');
 

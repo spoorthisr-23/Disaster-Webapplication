@@ -1,21 +1,13 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import QRCode from 'qrcode';
-import { QrCode, KeyRound, CheckCircle2, Play, LogOut, ShieldCheck, RefreshCw, Timer } from 'lucide-react';
+import { KeyRound, CheckCircle2, Play, LogOut, ShieldCheck, RefreshCw } from 'lucide-react';
 import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from '../admin/AdminUi';
 
-export function CampQrPinVerificationSection() {
-  const [mode, setMode] = useState('qr');
-  const [qrTokenInput, setQrTokenInput] = useState('');
+export function CampPinVerificationSection() {
   const [volIdInput, setVolIdInput] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [verifiedData, setVerifiedData] = useState(null);
-
-  const [campQr, setCampQr] = useState(null);
-  const [campQrDataUrl, setCampQrDataUrl] = useState('');
-  const [campQrSecondsLeft, setCampQrSecondsLeft] = useState(0);
-  const [campQrLoading, setCampQrLoading] = useState(false);
 
   const [attendance, setAttendance] = useState({
     active_check_ins: [],
@@ -28,21 +20,6 @@ export function CampQrPinVerificationSection() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
-
-  const generateCampGateQr = useCallback(async () => {
-    setCampQrLoading(true);
-    try {
-      const res = await api.campAdminGenerateQr();
-      const url = await QRCode.toDataURL(res.qr_token, { width: 220, margin: 2 });
-      setCampQr(res);
-      setCampQrDataUrl(url);
-      setCampQrSecondsLeft(res.ttl_seconds || 60);
-    } catch (err) {
-      setError(err.message || 'Failed to generate dynamic Camp QR.');
-    } finally {
-      setCampQrLoading(false);
-    }
-  }, []);
 
   const loadAttendance = useCallback(async (silent = false) => {
     if (silent) {
@@ -65,43 +42,13 @@ export function CampQrPinVerificationSection() {
 
   useEffect(() => {
     loadAttendance();
-    generateCampGateQr();
 
     const poll = setInterval(() => {
       loadAttendance(true);
     }, 8000);
 
     return () => clearInterval(poll);
-  }, [loadAttendance, generateCampGateQr]);
-
-  useEffect(() => {
-    if (!campQr?.expires_at) return undefined;
-    const expiresMs = new Date(campQr.expires_at).getTime();
-
-    const timer = setInterval(() => {
-      const remaining = Math.max(0, Math.ceil((expiresMs - Date.now()) / 1000));
-      setCampQrSecondsLeft(remaining);
-      if (remaining === 0) {
-        clearInterval(timer);
-        generateCampGateQr();
-      }
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [campQr, generateCampGateQr]);
-
-  const verifyQrToken = async (token) => {
-    setError(null);
-    setSuccess(null);
-    try {
-      const res = await api.campAdminVerifyIdentity({ method: 'qr', qr_token: token.trim() });
-      setVerifiedData(res);
-      setSuccess(res.message);
-    } catch (err) {
-      setVerifiedData(null);
-      setError(err.message || 'QR verification failed.');
-    }
-  };
+  }, [loadAttendance]);
 
   const handlePinVerify = async (e) => {
     e.preventDefault();
@@ -129,12 +76,11 @@ export function CampQrPinVerificationSection() {
     try {
       const res = await api.campAdminCheckIn({
         volunteer_id: verifiedData.volunteer.volunteer_id,
-        verification_method: verifiedData.verification_method,
+        verification_method: 'pin',
         start_duty: startDuty,
       });
       setSuccess(res.message);
       setVerifiedData(null);
-      setQrTokenInput('');
       await loadAttendance(true);
     } catch (err) {
       setError(err.message || 'Check-in failed.');
@@ -168,138 +114,46 @@ export function CampQrPinVerificationSection() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-bold text-[#172033]">Volunteer QR &amp; PIN Verification &amp; Attendance</h2>
-        <p className="text-xs text-[#5B6475]">Verify volunteer arrival using their QR token or expiring 6-digit PIN, confirm check-in, and record duty start and check-out timings.</p>
+        <h2 className="text-lg font-bold text-[#172033]">Volunteer PIN Verification &amp; Attendance</h2>
+        <p className="text-xs text-[#5B6475]">Verify volunteer arrival using their expiring single-use 6-digit PIN, confirm check-in, and record duty start and check-out timings.</p>
       </div>
 
       <AdminBanner error={error} success={success} onDismiss={() => { setError(null); setSuccess(null); }} />
 
-      {/* Dynamic 60-Second Camp Gate QR */}
-      <div className="bg-white rounded-2xl border border-[#D8DEE8] p-5 flex flex-col md:flex-row items-center justify-between gap-5">
-        <div className="flex flex-col sm:flex-row items-center gap-5">
-          <div className="p-3 rounded-2xl border border-[#D8DEE8] bg-slate-50 shrink-0 relative">
-            {campQrDataUrl ? (
-              <img src={campQrDataUrl} alt="Dynamic Camp Gate QR" className="w-40 h-40 rounded-lg" />
-            ) : (
-              <QrCode className="w-36 h-36 text-slate-300" />
-            )}
-          </div>
-          <div className="space-y-2 text-xs max-w-xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#172033]">
-                <QrCode className="w-4 h-4 text-blue-600" />
-                Dynamic Camp Gate QR (60s Validity)
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold ${
-                  campQrSecondsLeft <= 10
-                    ? 'bg-rose-100 text-rose-800'
-                    : 'bg-emerald-100 text-emerald-800'
-                }`}
-              >
-                <Timer className="w-3.5 h-3.5" />
-                Expires in {campQrSecondsLeft}s
-              </span>
-            </div>
-            <p className="text-[#5B6475]">
-              Display this QR at the camp gate. Multiple authorized volunteers can scan it within the 60-second window (once per volunteer). A new cryptographic QR is automatically generated upon expiry.
-            </p>
-            {campQr?.qr_token && (
-              <div className="p-2 rounded-lg bg-slate-100 font-mono text-[11px] break-all select-all text-[#172033]">
-                {campQr.qr_token}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={generateCampGateQr}
-          disabled={campQrLoading}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold shrink-0 cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${campQrLoading ? 'animate-spin' : ''}`} />
-          Regenerate Camp QR
-        </button>
-      </div>
-
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Left: Verification Card */}
+        {/* Left: PIN Verification Card */}
         <div className="bg-white rounded-2xl border border-[#D8DEE8] p-5 space-y-4">
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setMode('qr')}
-              className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
-                mode === 'qr' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-[#5B6475]'
-              }`}
-            >
-              <QrCode className="w-4 h-4" />
-              QR Token Verification
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('pin')}
-              className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
-                mode === 'pin' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-[#5B6475]'
-              }`}
-            >
-              <KeyRound className="w-4 h-4" />
-              PIN Verification
-            </button>
+          <div className="flex items-center gap-2 text-sm font-bold text-[#172033]">
+            <KeyRound className="w-4 h-4 text-blue-600" />
+            6-Digit One-Time PIN Verification
           </div>
 
-          {mode === 'qr' ? (
-            <div className="space-y-3 text-xs">
-              <p className="text-[#5B6475]">
-                Enter or paste the volunteer&apos;s verification QR token (`VQR-...`) to confirm their camp arrival.
-              </p>
-
-              <div className="flex gap-2">
-                <input
-                  value={qrTokenInput}
-                  onChange={(e) => setQrTokenInput(e.target.value)}
-                  placeholder="Paste volunteer QR token (e.g. VQR-...)"
-                  className="flex-1 h-9 px-3 rounded-xl border border-[#D8DEE8]"
-                />
-                <button
-                  type="button"
-                  onClick={() => verifyQrToken(qrTokenInput)}
-                  disabled={!qrTokenInput.trim()}
-                  className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
-                >
-                  Verify QR
-                </button>
-              </div>
+          <form onSubmit={handlePinVerify} className="space-y-3 text-xs">
+            <div>
+              <label className="font-semibold text-[#172033] block mb-1">Volunteer ID / Code</label>
+              <input
+                required
+                value={volIdInput}
+                onChange={(e) => setVolIdInput(e.target.value)}
+                placeholder="e.g., 1 or VOL-2026-0001"
+                className="w-full h-9 px-3 rounded-xl border border-[#D8DEE8]"
+              />
             </div>
-          ) : (
-            <form onSubmit={handlePinVerify} className="space-y-3 text-xs">
-              <div>
-                <label className="font-semibold text-[#172033] block mb-1">Volunteer ID / Code</label>
-                <input
-                  required
-                  value={volIdInput}
-                  onChange={(e) => setVolIdInput(e.target.value)}
-                  placeholder="e.g., 1 or VOL-2026-0001"
-                  className="w-full h-9 px-3 rounded-xl border border-[#D8DEE8]"
-                />
-              </div>
-              <div>
-                <label className="font-semibold text-[#172033] block mb-1">6-Digit One-Time PIN</label>
-                <input
-                  required
-                  maxLength={6}
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value)}
-                  placeholder="6-digit PIN from Volunteer Dashboard"
-                  className="w-full h-9 px-3 rounded-xl border border-[#D8DEE8] tracking-widest font-mono"
-                />
-              </div>
-              <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer">
-                Verify Volunteer PIN
-              </button>
-            </form>
-          )}
+            <div>
+              <label className="font-semibold text-[#172033] block mb-1">6-Digit One-Time PIN</label>
+              <input
+                required
+                maxLength={6}
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="6-digit PIN from Volunteer App"
+                className="w-full h-9 px-3 rounded-xl border border-[#D8DEE8] tracking-widest font-mono"
+              />
+            </div>
+            <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer">
+              Verify Volunteer PIN
+            </button>
+          </form>
         </div>
 
         {/* Right: Verified Volunteer & Confirm Check-In */}
@@ -308,7 +162,7 @@ export function CampQrPinVerificationSection() {
             <div className="space-y-3 text-xs">
               <div className="flex items-center gap-2 text-emerald-700 font-bold">
                 <ShieldCheck className="w-5 h-5" />
-                Authorized Volunteer Identity Verified ({verifiedData.verification_method.toUpperCase()})
+                Authorized Volunteer Identity Verified (PIN)
               </div>
               <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-slate-50 border border-[#D8DEE8]">
                 <p><strong>ID:</strong> {verifiedData.volunteer.volunteer_code}</p>
@@ -364,14 +218,14 @@ export function CampQrPinVerificationSection() {
                 <p><strong>Elapsed:</strong> {attendance.latest_verified_scan.elapsed_formatted || '0m'}</p>
               </div>
               <p className="text-[11px] text-[#5B6475]">
-                Or enter a volunteer&apos;s `VQR-...` token / 6-digit PIN on the left to verify another arrival.
+                Enter a volunteer&apos;s ID and 6-digit PIN on the left to verify another arrival.
               </p>
             </div>
           ) : (
             <div className="h-full flex flex-col items-center justify-center text-center py-6">
               <ShieldCheck className="w-8 h-8 text-slate-300 mb-2" />
               <p className="text-sm font-bold text-[#172033]">Awaiting Verification</p>
-              <p className="text-xs text-[#5B6475] mt-1">Have volunteers scan the 60s Camp Gate QR on Android, or enter their QR token / 6-digit PIN here.</p>
+              <p className="text-xs text-[#5B6475] mt-1">Enter the volunteer&apos;s ID / code and their 6-digit one-time PIN to verify and check them into the camp.</p>
             </div>
           )}
         </div>

@@ -3,7 +3,7 @@ import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from '../admin/AdminUi';
 import { CampMapView } from './CampMapView';
-import { CampQrPinVerificationSection } from './CampQrPinVerificationSection';
+import { CampPinVerificationSection } from './CampPinVerificationSection';
 import { Home, Users, UserCheck, Package, AlertTriangle, RefreshCw, Plus, Send, Activity, ArrowUpRight } from 'lucide-react';
 
 export function CampAdminDashboardView({ activeSection = 'overview', setActiveSection }) {
@@ -80,7 +80,7 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
   }, [loadSection]);
 
   if (activeSection === 'map') return <CampMapView onNavigateSection={setActiveSection} />;
-  if (activeSection === 'attendance') return <CampQrPinVerificationSection />;
+  if (activeSection === 'attendance') return <CampPinVerificationSection />;
 
   return (
     <div className="space-y-5">

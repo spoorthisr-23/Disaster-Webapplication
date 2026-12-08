@@ -40,7 +40,7 @@ export function TopHeader({
     map: 'Map & Request Coordination',
     occupancy: 'Occupancy Monitoring',
     volunteers: 'Volunteer Coordination',
-    attendance: 'QR Verification & Attendance',
+    attendance: 'PIN Verification & Attendance',
     resources: 'Camp Resources',
     requests: 'Resource Requests',
     sos: 'SOS Monitoring (View Only)',

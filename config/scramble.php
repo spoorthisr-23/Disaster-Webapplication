@@ -38,7 +38,7 @@ return [
      */
     'cache' => [
         'key' => 'scramble.openapi',
-        'store' => env('SCRAMBLE_CACHE_STORE', env('CACHE_STORE', 'file')),
+        'store' => env('SCRAMBLE_CACHE_STORE', 'file'),
     ],
 
     /*

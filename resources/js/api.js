@@ -150,5 +150,4 @@ export const api = {
   campAdminRecommendSos: (data) =>
     request('/camp-admin/recommendations', { method: 'POST', body: JSON.stringify(data) }),
   campAdminActivities: () => request('/camp-admin/activities'),
-  campAdminGenerateQr: () => request('/camp-admin/qr/generate', { method: 'POST' }),
 };

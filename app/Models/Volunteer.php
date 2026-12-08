@@ -17,7 +17,6 @@ class Volunteer extends Model
     protected $fillable = [
         'user_id',
         'volunteer_code',
-        'qr_token',
         'pin_hash',
         'pin_expires_at',
         'pin_attempts',

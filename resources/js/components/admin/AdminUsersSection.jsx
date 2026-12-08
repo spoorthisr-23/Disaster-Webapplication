@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from './AdminUi';
@@ -13,28 +13,52 @@ export function AdminUsersSection({ currentUser }) {
   const [success, setSuccess] = useState(null);
   const [roleFilter, setRoleFilter] = useState('');
   const [search, setSearch] = useState('');
+  const requestSeqRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    const seq = ++requestSeqRef.current;
+    if (!silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const qs = new URLSearchParams();
-      if (roleFilter) qs.set('role', roleFilter);
-      if (search.trim()) qs.set('search', search.trim());
-      const res = await api.adminUsers(qs.toString() ? `?${qs.toString()}` : '');
+      const res = await api.adminUsers();
+      if (seq !== requestSeqRef.current) return;
       setUsers(res.users || []);
       setOrgs(res.organizations || []);
       setShelters(res.shelters || []);
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setError(err.message || 'Failed to load user accounts.');
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [roleFilter, search]);
+  }, []);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  const filteredUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return users.filter((u) => {
+      if (roleFilter) {
+        const role = String(u.role || '').toLowerCase();
+        if (roleFilter === 'camp_admin') {
+          if (role !== 'camp_head' && role !== 'camp_admin') return false;
+        } else if (role !== roleFilter) {
+          return false;
+        }
+      }
+      if (q) {
+        const hay = `${u.name || ''} ${u.email || ''} ${u.volunteer_code || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [users, roleFilter, search]);
 
   const handleToggleActive = async (u) => {
     setError(null);
@@ -42,7 +66,7 @@ export function AdminUsersSection({ currentUser }) {
     try {
       const res = await api.adminUpdateUserStatus(u.id, !u.is_active);
       setSuccess(res.message);
-      await load();
+      await load(true);
     } catch (err) {
       setError(err.message || 'Unable to update user status.');
     }
@@ -54,7 +78,7 @@ export function AdminUsersSection({ currentUser }) {
     try {
       const res = await api.adminUpdateUserRole(u.id, { role: nextRole });
       setSuccess(res.message);
-      await load();
+      await load(true);
     } catch (err) {
       setError(err.message || 'Unable to update user role.');
     }
@@ -66,7 +90,7 @@ export function AdminUsersSection({ currentUser }) {
     try {
       const res = await api.adminUpdateUserRole(u.id, { role: u.role, ...patch });
       setSuccess(res.message);
-      await load();
+      await load(true);
     } catch (err) {
       setError(err.message || 'Unable to update user assignment.');
     }
@@ -107,7 +131,7 @@ export function AdminUsersSection({ currentUser }) {
 
       {loading ? (
         <AdminLoadingState />
-      ) : users.length === 0 ? (
+      ) : filteredUsers.length === 0 ? (
         <AdminEmptyState title="No users found" subtitle="Try adjusting the role or search filter." />
       ) : (
         <div className="bg-white rounded-2xl border border-[#D8DEE8] overflow-hidden">
@@ -123,7 +147,7 @@ export function AdminUsersSection({ currentUser }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {users.map((u) => {
+                {filteredUsers.map((u) => {
                   const isSelf = Number(currentUser?.id) === Number(u.id);
                   return (
                     <tr key={u.id} className="hover:bg-slate-50/70">

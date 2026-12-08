@@ -324,91 +324,65 @@ class CampAdminController extends Controller
     }
 
     /**
-     * Generate a dynamic 60-second Camp Gate QR code for multiple volunteers to scan.
-     */
-    public function generateCampQr(Request $request): JsonResponse
-    {
-        $camp = $this->resolveAssignedCamp($request);
-        $data = $this->verificationService->generateDynamicCampQr($camp, (int) $request->user()->id);
-
-        return response()->json([
-            'message' => 'Dynamic 60-second camp QR generated.',
-            ...$data,
-        ], 201);
-    }
-
-    /**
-     * Verify a volunteer via opaque QR token OR Volunteer ID + hashed expiring single-use PIN.
+     * Verify a volunteer via Volunteer ID + hashed expiring single-use 6-digit PIN.
      */
     public function verifyIdentity(Request $request): JsonResponse
     {
         $camp = $this->resolveAssignedCamp($request);
 
         $validated = $request->validate([
-            'method' => ['required', 'in:qr,pin'],
-            'qr_token' => ['required_if:method,qr', 'nullable', 'string', 'max:80'],
-            'volunteer_identifier' => ['required_if:method,pin', 'nullable', 'string', 'max:120'],
-            'pin' => ['required_if:method,pin', 'nullable', 'digits:6'],
+            'method' => ['nullable', 'in:pin'],
+            'volunteer_identifier' => ['required', 'string', 'max:120'],
+            'pin' => ['required', 'digits:6'],
         ]);
 
-        if ($validated['method'] === 'qr') {
-            /** @var Volunteer|null $volunteer */
-            $volunteer = Volunteer::with(['organization', 'shelter'])
-                ->where('qr_token', trim((string) $validated['qr_token']))
-                ->first();
+        $identifier = trim((string) $validated['volunteer_identifier']);
+        /** @var Volunteer|null $volunteer */
+        $volunteer = Volunteer::with(['organization', 'shelter'])
+            ->whereRaw('UPPER(volunteer_code) = ?', [strtoupper($identifier)])
+            ->when(ctype_digit($identifier), fn ($q) => $q->orWhere('volunteer_id', (int) $identifier))
+            ->first();
 
-            if (!$volunteer instanceof Volunteer) {
-                return response()->json(['message' => 'Invalid QR verification token.'], 422);
-            }
-        } else {
-            $identifier = trim((string) $validated['volunteer_identifier']);
-            /** @var Volunteer|null $volunteer */
-            $volunteer = Volunteer::with(['organization', 'shelter'])
-                ->whereRaw('UPPER(volunteer_code) = ?', [strtoupper($identifier)])
-                ->when(ctype_digit($identifier), fn ($q) => $q->orWhere('volunteer_id', (int) $identifier))
-                ->first();
-
-            if (!$volunteer instanceof Volunteer) {
-                return response()->json(['message' => 'Invalid Volunteer ID or PIN.'], 422);
-            }
-
-            if ($volunteer->pin_locked_until && $volunteer->pin_locked_until->isFuture()) {
-                return response()->json([
-                    'message' => 'Verification temporarily locked due to too many invalid PIN attempts. Please try again later.',
-                ], 429);
-            }
-
-            if (empty($volunteer->pin_hash) || !$volunteer->pin_expires_at || $volunteer->pin_expires_at->isPast()) {
-                return response()->json([
-                    'message' => 'PIN is missing or expired. Ask the volunteer to regenerate a fresh PIN.',
-                ], 422);
-            }
-
-            if (!Hash::check((string) $validated['pin'], (string) $volunteer->pin_hash)) {
-                $attempts = (int) $volunteer->pin_attempts + 1;
-                $updates = ['pin_attempts' => $attempts];
-                if ($attempts >= VolunteerVerificationService::MAX_PIN_ATTEMPTS) {
-                    $updates['pin_locked_until'] = now()->addMinutes(VolunteerVerificationService::LOCK_MINUTES);
-                }
-                $volunteer->update($updates);
-
-                $remaining = max(0, VolunteerVerificationService::MAX_PIN_ATTEMPTS - $attempts);
-
-                return response()->json([
-                    'message' => $remaining > 0
-                        ? "Invalid PIN. {$remaining} attempt(s) remaining before temporary lockout."
-                        : 'Too many invalid PIN attempts. Verification locked for 15 minutes.',
-                ], $remaining > 0 ? 422 : 429);
-            }
-
-            // Single-use consumption: invalidate PIN immediately upon verification
-            $volunteer->update([
-                'pin_hash' => null,
-                'pin_expires_at' => null,
-                'pin_attempts' => 0,
-                'pin_locked_until' => null,
-            ]);
+        if (!$volunteer instanceof Volunteer) {
+            return response()->json(['message' => 'Invalid Volunteer ID or PIN.'], 422);
         }
+
+        if ($volunteer->pin_locked_until && $volunteer->pin_locked_until->isFuture()) {
+            return response()->json([
+                'message' => 'Verification temporarily locked due to too many invalid PIN attempts. Please try again later.',
+            ], 429);
+        }
+
+        if (empty($volunteer->pin_hash) || !$volunteer->pin_expires_at || $volunteer->pin_expires_at->isPast()) {
+            return response()->json([
+                'message' => 'PIN is missing or expired. Ask the volunteer to regenerate a fresh PIN.',
+            ], 422);
+        }
+
+        if (!Hash::check((string) $validated['pin'], (string) $volunteer->pin_hash)) {
+            $attempts = (int) $volunteer->pin_attempts + 1;
+            $updates = ['pin_attempts' => $attempts];
+            if ($attempts >= VolunteerVerificationService::MAX_PIN_ATTEMPTS) {
+                $updates['pin_locked_until'] = now()->addMinutes(VolunteerVerificationService::LOCK_MINUTES);
+            }
+            $volunteer->update($updates);
+
+            $remaining = max(0, VolunteerVerificationService::MAX_PIN_ATTEMPTS - $attempts);
+
+            return response()->json([
+                'message' => $remaining > 0
+                    ? "Invalid PIN. {$remaining} attempt(s) remaining before temporary lockout."
+                    : 'Too many invalid PIN attempts. Verification locked for 15 minutes.',
+            ], $remaining > 0 ? 422 : 429);
+        }
+
+        // Single-use consumption: invalidate PIN immediately upon verification
+        $volunteer->update([
+            'pin_hash' => null,
+            'pin_expires_at' => null,
+            'pin_attempts' => 0,
+            'pin_locked_until' => null,
+        ]);
 
         if (!$this->verificationService->isVolunteerAuthorizedForCamp($volunteer, $camp)) {
             return response()->json([
@@ -431,7 +405,7 @@ class CampAdminController extends Controller
                 'assignment_status' => $volunteer->assignment_status,
                 'is_available' => (bool) $volunteer->is_available,
             ],
-            'verification_method' => $validated['method'],
+            'verification_method' => 'pin',
             'active_attendance' => $activeAttendance ? $this->verificationService->formatAttendance($activeAttendance) : null,
         ]);
     }
@@ -474,7 +448,7 @@ class CampAdminController extends Controller
 
         $validated = $request->validate([
             'volunteer_id' => ['required', 'integer', 'exists:volunteers,volunteer_id'],
-            'verification_method' => ['required', 'in:qr,pin'],
+            'verification_method' => ['nullable', 'in:pin'],
             'start_duty' => ['nullable', 'boolean'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
@@ -500,7 +474,7 @@ class CampAdminController extends Controller
             'volunteer_id' => $volunteer->volunteer_id,
             'shelter_id' => $camp->shelter_id,
             'verified_by_user_id' => $request->user()->id,
-            'verification_method' => $validated['verification_method'],
+            'verification_method' => $validated['verification_method'] ?? 'pin',
             'status' => $startDuty ? 'on_duty' : 'checked_in',
             'check_in_at' => $now,
             'duty_started_at' => $startDuty ? $now : null,

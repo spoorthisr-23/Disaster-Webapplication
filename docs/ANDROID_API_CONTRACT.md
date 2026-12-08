@@ -35,7 +35,10 @@
 ### A. Public Affected-People & Offline Sync Endpoints
 | Method | Endpoint URL | Auth | Rate Limit | Body Limit | Controller Action |
 |---|---|---|---|---|---|
-| `POST` | `/api/emergency-alerts` | None | `10/min`, `60/hr` per IP | `64 KB` | Anonymous one-tap SOS intake |
+| `POST` | `/api/emergency-alerts` | None | `10/min`, `60/hr` per IP | `64 KB` | Anonymous one-tap SOS intake (starts at `submitted`) |
+| `POST` | `/api/v1/sos-requests` | None | `10/min`, `60/hr` per IP | `64 KB` | Phase 2 GPS-required SOS with resources & auto camp link (`pending`) |
+| `GET` | `/api/v1/sos-requests/{trackingCode}` | None | `60/min` per IP | — | Anonymous SOS tracking, associated camp & timeline |
+| `POST` | `/api/v1/sos-requests/{trackingCode}/cancel` | None *(client_message_id proof)* | `10/min`, `60/hr` per IP | `64 KB` | Anonymous requester cancellation |
 | `GET` | `/api/emergency-alerts/track/{trackingCode}` | None | `60/min` per IP | — | Anonymous SOS tracking & status timeline |
 | `POST` | `/api/offline-alerts/sync` | None *(optional token)* | `20/min` per IP | `512 KB` | Batch offline P2P SOS sync (`1–50` messages) |
 
@@ -430,10 +433,10 @@ Android P2P messages (Bluetooth / Wi-Fi Direct / Google Nearby Connections) are 
 - **`GET /api/v1/shelters/nearby?lat=12.9716&lng=77.5946&radius_km=50` (`200 OK`)**: Returns open shelters sorted by `distance_km` ascending (`shelter_id, shelter_name, camp_type, area, address, latitude, longitude, distance_km, capacity, current_occupancy, available_capacity, status, has_food, has_water, has_medical, organization_id, contact_person, contact_phone`).
 - **`PATCH /api/v1/shelters/{id}/occupancy` (`Bearer`)** Request: `{ "current_occupancy": 85, "has_food": true, "has_water": true, "has_medical": true }`.
 
-### 4.9 Dynamic 60-Second Camp QR Volunteer Check-In (`Bearer` Required)
-Camp Admins generate a rotating 60-second Camp QR (`CQR-...`, stored hashed in `camp_qr_sessions`). Multiple authorized volunteers may scan the same QR within its 60-second window (once per volunteer):
-- **`POST /api/volunteer/camp-qr/preview`** Request: `{ "qr_token": "CQR-..." }` -> `200 OK` with `{ "camp": { shelter_id, shelter_name, area, address, status, organization_name }, "expires_at", "remaining_seconds", "volunteer": { volunteer_id, volunteer_code, name, organization_name } }`. Returns `403` if volunteer is not assigned/authorized for the camp, `409` if already used or already checked in, `422` if expired/invalid/revoked, `429` if rate-limited (`15/min`).
-- **`POST /api/volunteer/camp-qr/check-in`** Request: `{ "qr_token": "CQR-...", "start_duty": false }` -> `201 Created` with `{ "attendance": { id, volunteer_id, shelter_id, camp_name, verification_method: "camp_qr", status: "checked_in" | "on_duty", check_in_at, duty_started_at, ... }, "camp": { ... } }`.
+### 4.9 Volunteer PIN Verification & Attendance Lifecycle (`Bearer` Required)
+Volunteers use a one-time 6-digit PIN (valid for 15 minutes) verified by the Camp Admin on arrival, and can manage their active duty lifecycle from Android:
+- **`GET /api/volunteer/pin`** -> `200 OK` with `{ "volunteer_id", "volunteer_code", "has_active_pin", "pin_expires_at" }`.
+- **`POST /api/volunteer/pin/regenerate`** -> `200 OK` with `{ "pin": "123456", "expires_at": "..." }`.
 - **`POST /api/volunteer/attendance/start-duty`** -> `200 OK`: Transitions the volunteer's active `checked_in` shift to `on_duty` with server `duty_started_at`.
 - **`POST /api/volunteer/attendance/check-out`** -> `200 OK`: Ends the volunteer's active shift (`checked_out`), records `check_out_at`, and calculates `duty_duration_minutes`.
 - **`GET /api/volunteer/attendance`** -> `200 OK`: Returns `active_attendance` and complete `records` history (`check_in_at`, `duty_started_at`, `check_out_at`, `duty_duration_formatted`).

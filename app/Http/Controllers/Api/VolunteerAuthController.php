@@ -104,7 +104,6 @@ class VolunteerAuthController extends Controller
         }
 
         $volunteer->load(['organization', 'shelter']);
-        $this->verificationService->ensureQrToken($volunteer);
         $token = $user->createToken('volunteer-android')->plainTextToken;
 
         return $this->successResponse([
@@ -328,7 +327,7 @@ class VolunteerAuthController extends Controller
     }
 
     /**
-     * Get the authenticated volunteer's dashboard summary, QR token, tasks, and attendance records.
+     * Get the authenticated volunteer's dashboard summary, PIN status, tasks, and attendance records.
      */
     public function dashboard(Request $request): JsonResponse
     {
@@ -338,7 +337,6 @@ class VolunteerAuthController extends Controller
         }
 
         $volunteer->load(['organization', 'shelter']);
-        $qrToken = $this->verificationService->ensureQrToken($volunteer);
 
         $attendances = VolunteerAttendance::with('shelter')
             ->where('volunteer_id', $volunteer->volunteer_id)
@@ -372,7 +370,6 @@ class VolunteerAuthController extends Controller
 
         return $this->successResponse([
             'volunteer' => $this->formatVolunteerPayload($request->user(), $volunteer),
-            'qr_token' => $qrToken,
             'pin_status' => [
                 'has_active_pin' => !empty($volunteer->pin_hash) && $volunteer->pin_expires_at && $volunteer->pin_expires_at->isFuture(),
                 'expires_at' => $volunteer->pin_expires_at?->toIso8601String(),
@@ -388,24 +385,21 @@ class VolunteerAuthController extends Controller
     }
 
     /**
-     * Get volunteer's opaque QR token and PIN expiry metadata (never exposing pin_hash).
+     * Get volunteer's PIN expiry metadata (never exposing pin_hash).
      */
-    public function qrPinStatus(Request $request): JsonResponse
+    public function pinStatus(Request $request): JsonResponse
     {
         $volunteer = $this->requireAuthenticatedVolunteer($request);
         if ($volunteer instanceof JsonResponse) {
             return $volunteer;
         }
 
-        $qrToken = $this->verificationService->ensureQrToken($volunteer);
-
         return $this->successResponse([
             'volunteer_id' => $volunteer->volunteer_id,
             'volunteer_code' => $volunteer->volunteer_code ?? ('VOL-' . $volunteer->volunteer_id),
-            'qr_token' => $qrToken,
             'has_active_pin' => !empty($volunteer->pin_hash) && $volunteer->pin_expires_at && $volunteer->pin_expires_at->isFuture(),
             'pin_expires_at' => $volunteer->pin_expires_at?->toIso8601String(),
-        ], 'Volunteer verification credentials retrieved.');
+        ], 'Volunteer PIN verification status retrieved.');
     }
 
     /**
@@ -448,68 +442,6 @@ class VolunteerAuthController extends Controller
     }
 
     /**
-     * Validate a scanned dynamic Camp QR token and return camp details for volunteer confirmation.
-     */
-    public function previewCampQr(Request $request): JsonResponse
-    {
-        $volunteer = $this->requireAuthenticatedVolunteer($request);
-        if ($volunteer instanceof JsonResponse) {
-            return $volunteer;
-        }
-
-        $validated = $request->validate([
-            'qr_token' => 'required|string|max:120',
-        ]);
-
-        $result = $this->verificationService->validateDynamicCampQrForVolunteer(
-            $volunteer,
-            (string) $validated['qr_token']
-        );
-
-        if (! $result['ok']) {
-            return $this->errorResponse($result['message'], $result['status']);
-        }
-
-        return $this->successResponse([
-            'camp' => $result['camp'],
-            'expires_at' => $result['expires_at'],
-            'remaining_seconds' => $result['remaining_seconds'],
-            'volunteer' => $result['volunteer'],
-        ], 'Camp QR verified. Confirm check-in when ready.');
-    }
-
-    /**
-     * Confirm and record a volunteer check-in against a valid 60-second dynamic Camp QR session.
-     */
-    public function confirmCampQrCheckIn(Request $request): JsonResponse
-    {
-        $volunteer = $this->requireAuthenticatedVolunteer($request);
-        if ($volunteer instanceof JsonResponse) {
-            return $volunteer;
-        }
-
-        $validated = $request->validate([
-            'qr_token' => 'required|string|max:120',
-            'start_duty' => 'nullable|boolean',
-        ]);
-
-        $result = $this->verificationService->confirmDynamicCampQrCheckIn(
-            $volunteer,
-            (string) $validated['qr_token'],
-            (bool) ($validated['start_duty'] ?? false)
-        );
-
-        if (! $result['ok']) {
-            return $this->errorResponse($result['message'], $result['status']);
-        }
-
-        return $this->successResponse([
-            'attendance' => $result['attendance'],
-            'camp' => $result['camp'],
-        ], 'Checked into camp successfully.', 201);
-    }
-
-    /**
      * Allow an authenticated volunteer to transition their active check-in to on-duty.
      */
     public function startDuty(Request $request): JsonResponse
@@ -525,7 +457,7 @@ class VolunteerAuthController extends Controller
             ->first();
 
         if (! $active) {
-            return $this->errorResponse('No active camp check-in found. Scan the camp QR or check in first.', 404);
+            return $this->errorResponse('No active camp check-in found. Complete PIN verification and check in first.', 404);
         }
 
         if ($active->status !== 'checked_in') {

@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\CampInventory;
 use App\Models\CampInventoryMovement;
-use App\Models\CampQrSession;
 use App\Models\DisasterEvent;
 use App\Models\EmergencyRequest;
 use App\Models\Organization;
@@ -295,28 +294,29 @@ class CampAdminAndVolunteerAttendanceTest extends TestCase
         ])->assertStatus(403);
     }
 
-    public function test_volunteer_qr_pin_security_check_in_duty_duration_and_dashboard_sync(): void
+    public function test_volunteer_pin_security_check_in_duty_duration_and_dashboard_sync(): void
     {
         $s = $this->seedCampScenario();
         $volToken = $s['volAUser']->createToken('vol')->plainTextToken;
         $headAToken = $s['campHead']->createToken('ca')->plainTextToken;
         $headBToken = $s['campHeadB']->createToken('cb')->plainTextToken;
 
-        // Volunteer retrieves opaque QR token & regenerates PIN (pin_hash never exposed)
-        $qrRes = $this->asToken($volToken)->getJson('/api/volunteer/qr-pin')
+        // Volunteer checks PIN status & regenerates PIN (no qr_token or pin_hash exposed)
+        $pinStatusRes = $this->asToken($volToken)->getJson('/api/volunteer/pin')
             ->assertStatus(200);
-        $qrToken = $qrRes->json('data.qr_token');
-        $this->assertStringStartsWith('VQR-', $qrToken);
-        $this->assertArrayNotHasKey('pin_hash', $qrRes->json('data'));
+        $this->assertArrayNotHasKey('qr_token', $pinStatusRes->json('data'));
+        $this->assertArrayNotHasKey('pin_hash', $pinStatusRes->json('data'));
 
         $pinRes = $this->asToken($volToken)->postJson('/api/volunteer/pin/regenerate')->assertStatus(200);
         $pin = $pinRes->json('data.pin');
         $this->assertMatchesRegularExpression('/^\d{6}$/', (string) $pin);
+        $this->assertArrayNotHasKey('qr_token', $pinRes->json('data'));
 
-        // Unauthorized Camp Head B cannot verify Vol A
+        // Unauthorized Camp Head B cannot verify Vol A via PIN (403)
         $this->asToken($headBToken)->postJson('/api/camp-admin/verify', [
-            'method' => 'qr',
-            'qr_token' => $qrToken,
+            'method' => 'pin',
+            'volunteer_identifier' => 'VOL-2026-0001',
+            'pin' => $pin,
         ])->assertStatus(403);
 
         // Expired PIN is rejected (422)
@@ -359,23 +359,24 @@ class CampAdminAndVolunteerAttendanceTest extends TestCase
             'pin' => $wrongPin,
         ])->assertStatus(429);
 
-        // Reset lock and verify QR check-in + duplicate check-in prevention
+        // Reset lock, verify fresh PIN, and confirm PIN check-in + duplicate check-in prevention
         $s['volA']->update(['pin_attempts' => 0, 'pin_locked_until' => null]);
+        $pin4 = $this->asToken($volToken)->postJson('/api/volunteer/pin/regenerate')->json('data.pin');
         $this->asToken($headAToken)->postJson('/api/camp-admin/verify', [
-            'method' => 'qr',
-            'qr_token' => $qrToken,
-        ])->assertStatus(200);
+            'volunteer_identifier' => 'VOL-2026-0001',
+            'pin' => $pin4,
+        ])->assertStatus(200)->assertJsonPath('verification_method', 'pin');
 
         $checkIn = $this->asToken($headAToken)->postJson('/api/camp-admin/attendance/check-in', [
             'volunteer_id' => $s['volA']->volunteer_id,
-            'verification_method' => 'qr',
+            'verification_method' => 'pin',
         ])->assertStatus(201);
         $attId = $checkIn->json('attendance.id');
 
         // Duplicate active check-in rejected (409)
         $this->asToken($headAToken)->postJson('/api/camp-admin/attendance/check-in', [
             'volunteer_id' => $s['volA']->volunteer_id,
-            'verification_method' => 'qr',
+            'verification_method' => 'pin',
         ])->assertStatus(409);
 
         // Start duty separately & verify Volunteer Dashboard shows active incomplete shift (null duration)
@@ -411,128 +412,8 @@ class CampAdminAndVolunteerAttendanceTest extends TestCase
         $this->asToken($volToken)->getJson('/api/volunteer/dashboard')
             ->assertStatus(200)
             ->assertJsonPath('data.attendance_history.0.duty_duration_minutes', 90)
-            ->assertJsonPath('data.attendance_history.0.status_label', 'Checked Out');
-    }
-
-    public function test_dynamic_60s_camp_qr_volunteer_checkin_security_and_multi_volunteer_flow(): void
-    {
-        $s = $this->seedCampScenario();
-
-        // Create a second volunteer assigned to Camp A to test multi-volunteer shared 60s QR
-        $volA2 = Volunteer::create([
-            'volunteer_code' => 'VOL-2026-0002',
-            'name' => 'Arjun Nair',
-            'phone' => '9888877778',
-            'skills' => 'First Aid',
-            'organization_id' => $s['org']->id,
-            'shelter_id' => $s['campA']->shelter_id,
-            'is_available' => true,
-            'assignment_status' => 'assigned',
-        ]);
-        $volA2User = User::create([
-            'name' => 'Arjun Nair',
-            'email' => 'arjun@example.org',
-            'password' => Hash::make('VolPass#123'),
-            'role' => 'volunteer',
-            'organization_id' => $s['org']->id,
-            'shelter_id' => $s['campA']->shelter_id,
-            'volunteer_id' => $volA2->volunteer_id,
-            'is_active' => true,
-        ]);
-
-        $headAToken = $s['campHead']->createToken('ca')->plainTextToken;
-        $volAToken = $s['volAUser']->createToken('va')->plainTextToken;
-        $volA2Token = $volA2User->createToken('va2')->plainTextToken;
-        $volOtherToken = $s['volOtherUser']->createToken('vo')->plainTextToken;
-
-        // 1. Unauthenticated access rejected (401)
-        $this->postJson('/api/volunteer/camp-qr/preview', ['qr_token' => 'CQR-invalid'])
-            ->assertStatus(401);
-
-        // 2. Camp Admin generates 60-second dynamic QR; DB stores SHA-256 hash only & hides token_hash
-        $gen = $this->asToken($headAToken)->postJson('/api/camp-admin/qr/generate')
-            ->assertStatus(201)
-            ->assertJsonPath('ttl_seconds', 60)
-            ->assertJsonPath('camp.shelter_name', 'North District Hall');
-
-        $qrToken = $gen->json('qr_token');
-        $this->assertStringStartsWith('CQR-', $qrToken);
-
-        $session = CampQrSession::first();
-        $this->assertNotNull($session);
-        $this->assertNotSame($qrToken, $session->token_hash);
-        $this->assertSame(hash('sha256', $qrToken), $session->token_hash);
-        $this->assertArrayNotHasKey('token_hash', $session->toArray());
-
-        // 3. Unauthorized volunteer from Camp B rejected (403)
-        $this->asToken($volOtherToken)->postJson('/api/volunteer/camp-qr/preview', [
-            'qr_token' => $qrToken,
-        ])->assertStatus(403);
-
-        // 4. First authorized volunteer previews and confirms check-in (201)
-        $this->asToken($volAToken)->postJson('/api/volunteer/camp-qr/preview', [
-            'qr_token' => $qrToken,
-        ])->assertStatus(200)
-            ->assertJsonPath('data.camp.shelter_name', 'North District Hall');
-
-        $ci1 = $this->asToken($volAToken)->postJson('/api/volunteer/camp-qr/check-in', [
-            'qr_token' => $qrToken,
-        ])->assertStatus(201)
-            ->assertJsonPath('data.attendance.verification_method', 'camp_qr')
-            ->assertJsonPath('data.attendance.status', 'checked_in');
-        $att1Id = $ci1->json('data.attendance.id');
-
-        // 5. Same 60s QR still works for a second authorized volunteer at Camp A (multi-volunteer)
-        $this->asToken($volA2Token)->postJson('/api/volunteer/camp-qr/check-in', [
-            'qr_token' => $qrToken,
-        ])->assertStatus(201)
-            ->assertJsonPath('data.attendance.volunteer_id', $volA2->volunteer_id);
-
-        // 6. Volunteer 1 checks out, then attempts to reuse the same QR session -> rejected (409)
-        $this->asToken($headAToken)->postJson("/api/camp-admin/attendance/{$att1Id}/start-duty")->assertStatus(200);
-        $this->asToken($headAToken)->postJson("/api/camp-admin/attendance/{$att1Id}/check-out")->assertStatus(200);
-
-        $this->asToken($volAToken)->postJson('/api/volunteer/camp-qr/check-in', [
-            'qr_token' => $qrToken,
-        ])->assertStatus(409);
-
-        // 7. Generating a new QR revokes previous session and blocks duplicate active check-in for volA2 (409)
-        $gen2 = $this->asToken($headAToken)->postJson('/api/camp-admin/qr/generate')->assertStatus(201);
-        $qrToken2 = $gen2->json('qr_token');
-
-        $this->asToken($volA2Token)->postJson('/api/volunteer/camp-qr/check-in', [
-            'qr_token' => $qrToken2,
-        ])->assertStatus(409);
-
-        // Revoked first token rejected (422)
-        $this->asToken($volAToken)->postJson('/api/volunteer/camp-qr/preview', [
-            'qr_token' => $qrToken,
-        ])->assertStatus(422);
-
-        // 8. Expired QR (>60s) rejected (422)
-        CampQrSession::where('token_hash', hash('sha256', $qrToken2))
-            ->update(['expires_at' => now()->subSecond()]);
-
-        $this->asToken($volAToken)->postJson('/api/volunteer/camp-qr/preview', [
-            'qr_token' => $qrToken2,
-        ])->assertStatus(422);
-
-        // 9. Volunteer Dashboard reflects camp_qr check-in -> duty -> check-out history
-        $this->asToken($volAToken)->getJson('/api/volunteer/dashboard')
-            ->assertStatus(200)
-            ->assertJsonPath('data.attendance_history.0.verification_method', 'camp_qr')
-            ->assertJsonPath('data.attendance_history.0.status', 'checked_out');
-
-        // 10. Rate limit enforcement on volunteer camp-qr endpoint (429 after 15 calls/min)
-        for ($i = 0; $i < 16; $i++) {
-            $resp = $this->asToken($volAToken)->postJson('/api/volunteer/camp-qr/preview', [
-                'qr_token' => 'CQR-invalidtokenvalue1234567890',
-            ]);
-            if ($resp->status() === 429) {
-                break;
-            }
-        }
-        $this->assertSame(429, $resp->status());
+            ->assertJsonPath('data.attendance_history.0.status_label', 'Checked Out')
+            ->assertJsonMissingPath('data.qr_token');
     }
 
     public function test_volunteer_self_service_start_duty_and_check_out_with_camp_admin_live_counts(): void
@@ -545,14 +426,19 @@ class CampAdminAndVolunteerAttendanceTest extends TestCase
         $this->asToken($volAToken)->postJson('/api/volunteer/attendance/start-duty')->assertStatus(404);
         $this->asToken($volAToken)->postJson('/api/volunteer/attendance/check-out')->assertStatus(404);
 
-        // Camp Admin generates 60s QR; volunteer scans and checks in without starting duty immediately
-        $qrToken = $this->asToken($headAToken)->postJson('/api/camp-admin/qr/generate')->assertStatus(201)->json('qr_token');
+        // Camp Admin verifies volunteer PIN and checks them in without starting duty immediately
+        $pin = $this->asToken($volAToken)->postJson('/api/volunteer/pin/regenerate')->json('data.pin');
+        $this->asToken($headAToken)->postJson('/api/camp-admin/verify', [
+            'volunteer_identifier' => 'VOL-2026-0001',
+            'pin' => $pin,
+        ])->assertStatus(200);
 
-        $this->asToken($volAToken)->postJson('/api/volunteer/camp-qr/check-in', [
-            'qr_token' => $qrToken,
+        $this->asToken($headAToken)->postJson('/api/camp-admin/attendance/check-in', [
+            'volunteer_id' => $s['volA']->volunteer_id,
+            'verification_method' => 'pin',
             'start_duty' => false,
         ])->assertStatus(201)
-            ->assertJsonPath('data.attendance.status', 'checked_in');
+            ->assertJsonPath('attendance.status', 'checked_in');
 
         // Camp Admin sees checked_in_count = 1, on_duty_count = 0, and latest_verified_scan
         $this->asToken($headAToken)->getJson('/api/camp-admin/attendance')
@@ -560,7 +446,7 @@ class CampAdminAndVolunteerAttendanceTest extends TestCase
             ->assertJsonPath('checked_in_count', 1)
             ->assertJsonPath('on_duty_count', 0)
             ->assertJsonPath('latest_verified_scan.volunteer_name', 'Dr. Sarah Jenkins')
-            ->assertJsonPath('latest_verified_scan.verification_method', 'camp_qr');
+            ->assertJsonPath('latest_verified_scan.verification_method', 'pin');
 
         // Volunteer self-starts duty -> status becomes on_duty; calling start-duty again returns 422
         $this->asToken($volAToken)->postJson('/api/volunteer/attendance/start-duty')
@@ -581,12 +467,24 @@ class CampAdminAndVolunteerAttendanceTest extends TestCase
 
         $this->asToken($volAToken)->postJson('/api/volunteer/attendance/check-out')->assertStatus(404);
 
-        // Next QR scan with start_duty: true records check_in_at + duty_started_at immediately
-        $qrToken2 = $this->asToken($headAToken)->postJson('/api/camp-admin/qr/generate')->assertStatus(201)->json('qr_token');
-        $this->asToken($volAToken)->postJson('/api/volunteer/camp-qr/check-in', [
-            'qr_token' => $qrToken2,
+        // Next check-in with start_duty: true records check_in_at + duty_started_at immediately
+        $this->asToken($headAToken)->postJson('/api/camp-admin/attendance/check-in', [
+            'volunteer_id' => $s['volA']->volunteer_id,
+            'verification_method' => 'pin',
             'start_duty' => true,
         ])->assertStatus(201)
-            ->assertJsonPath('data.attendance.status', 'on_duty');
+            ->assertJsonPath('attendance.status', 'on_duty');
+
+        // Removed QR endpoints and schema are no longer present
+        $this->assertContains(
+            $this->asToken($headAToken)->postJson('/api/camp-admin/qr/generate')->status(),
+            [404, 405]
+        );
+        $this->assertContains(
+            $this->asToken($volAToken)->postJson('/api/volunteer/camp-qr/preview', ['qr_token' => 'CQR-test'])->status(),
+            [404, 405]
+        );
+        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasTable('camp_qr_sessions'));
+        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('volunteers', 'qr_token'));
     }
 }

@@ -16,11 +16,14 @@ class EmergencyRequest extends Model
         'client_message_id',
         'disaster_event_id',
         'request_type',
+        'emergency_type',
         'description',
+        'required_resources',
         'location_name',
         'latitude',
         'longitude',
         'shelter_id',
+        'camp_distance_km',
         'organization_id',
         'assigned_volunteer_id',
         'people_affected',
@@ -31,6 +34,8 @@ class EmergencyRequest extends Model
         'captured_at',
         'received_at',
         'synced_at',
+        'cancelled_at',
+        'cancellation_reason',
         'requester_name',
         'requester_phone',
     ];
@@ -38,11 +43,14 @@ class EmergencyRequest extends Model
     protected $casts = [
         'latitude' => 'float',
         'longitude' => 'float',
+        'camp_distance_km' => 'float',
+        'required_resources' => 'array',
         'hop_count' => 'integer',
         'people_affected' => 'integer',
         'captured_at' => 'datetime',
         'received_at' => 'datetime',
         'synced_at' => 'datetime',
+        'cancelled_at' => 'datetime',
     ];
 
     public function getTrackingCodeAttribute(): ?string

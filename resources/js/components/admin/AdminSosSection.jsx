@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from './AdminUi';
@@ -11,6 +11,7 @@ export function AdminSosSection() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
+  const requestSeqRef = useRef(0);
 
   const [filters, setFilters] = useState({
     search: '',
@@ -29,28 +30,57 @@ export function AdminSosSection() {
     note: '',
   });
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    const seq = ++requestSeqRef.current;
+    if (!silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const qs = new URLSearchParams();
-      Object.entries(filters).forEach(([k, v]) => {
-        if (String(v).trim()) qs.set(k, String(v).trim());
-      });
-      const res = await api.adminSosRequests(qs.toString() ? `?${qs.toString()}` : '');
+      const res = await api.adminSosRequests();
+      if (seq !== requestSeqRef.current) return;
       setRequests(res.requests || []);
       setOrgs(res.organizations || []);
       setVolunteers(res.volunteers || []);
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setError(err.message || 'Failed to load SOS requests.');
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [filters]);
+  }, []);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  const filteredRequests = useMemo(() => {
+    const q = filters.search.trim().toLowerCase();
+    const loc = filters.location.trim().toLowerCase();
+    const dtype = filters.disaster_type.trim().toLowerCase();
+    return requests.filter((r) => {
+      if (filters.severity && String(r.priority || '').toLowerCase() !== filters.severity) {
+        return false;
+      }
+      if (filters.status && String(r.status || '').toLowerCase() !== filters.status) {
+        return false;
+      }
+      if (loc && !String(r.location_name || '').toLowerCase().includes(loc)) {
+        return false;
+      }
+      if (dtype) {
+        const dt = `${r.disaster_type || ''} ${r.request_type || ''}`.toLowerCase();
+        if (!dt.includes(dtype)) return false;
+      }
+      if (q) {
+        const hay = `${r.request_number || ''} ${r.description || ''} ${r.location_name || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [requests, filters]);
 
   const openManage = async (reqId) => {
     setError(null);
@@ -157,7 +187,7 @@ export function AdminSosSection() {
 
       {loading ? (
         <AdminLoadingState />
-      ) : requests.length === 0 ? (
+      ) : filteredRequests.length === 0 ? (
         <AdminEmptyState title="No rescue or SOS requests matched" subtitle="Clear filters to inspect all incoming distress calls." />
       ) : (
         <div className="bg-white rounded-2xl border border-[#D8DEE8] overflow-hidden">
@@ -175,7 +205,7 @@ export function AdminSosSection() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {requests.map((r) => (
+                {filteredRequests.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3">
                       <p className="font-bold text-[#172033]">{r.request_number}</p>

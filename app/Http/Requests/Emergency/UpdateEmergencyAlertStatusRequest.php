@@ -14,7 +14,7 @@ class UpdateEmergencyAlertStatusRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'status' => ['required', 'string', 'in:submitted,pending,assigned,accepted,in_progress,resolved,rejected,cancelled'],
+            'status' => ['required', 'string', 'in:submitted,pending,processing,assigned,accepted,in_progress,resolved,rejected,cancelled'],
             'note' => ['nullable', 'string', 'max:500'],
         ];
     }

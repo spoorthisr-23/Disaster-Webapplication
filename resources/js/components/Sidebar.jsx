@@ -20,7 +20,7 @@ import {
   Users,
   BarChart3,
   LifeBuoy,
-  QrCode,
+  KeyRound,
   ClipboardList,
   Eye,
 } from 'lucide-react';
@@ -50,7 +50,7 @@ export function Sidebar({
     { id: 'map', label: 'Map & Request Coordination', icon: MapPin },
     { id: 'occupancy', label: 'Occupancy Monitoring', icon: Users },
     { id: 'volunteers', label: 'Volunteer Coordination', icon: HeartHandshake },
-    { id: 'attendance', label: 'QR Verification & Attendance', icon: QrCode },
+    { id: 'attendance', label: 'PIN Verification & Attendance', icon: KeyRound },
     { id: 'resources', label: 'Camp Resources', icon: Package },
     { id: 'requests', label: 'Resource Requests', icon: ClipboardList },
     { id: 'sos', label: 'SOS Monitoring (View Only)', icon: Eye },

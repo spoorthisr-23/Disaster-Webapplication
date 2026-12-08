@@ -13,7 +13,6 @@ class VolunteerAttendance extends Model
         'volunteer_id',
         'shelter_id',
         'verified_by_user_id',
-        'camp_qr_session_id',
         'verification_method',
         'status',
         'check_in_at',

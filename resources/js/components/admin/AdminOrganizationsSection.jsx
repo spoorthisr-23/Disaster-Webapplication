@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from './AdminUi';
@@ -12,27 +12,45 @@ export function AdminOrganizationsSection() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [detail, setDetail] = useState(null);
+  const requestSeqRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    const seq = ++requestSeqRef.current;
+    if (!silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const qs = new URLSearchParams();
-      if (search.trim()) qs.set('search', search.trim());
-      if (statusFilter) qs.set('status', statusFilter);
-      const query = qs.toString() ? `?${qs.toString()}` : '';
-      const res = await api.adminOrganizations(query);
+      const res = await api.adminOrganizations();
+      if (seq !== requestSeqRef.current) return;
       setOrgs(res.organizations || []);
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setError(err.message || 'Failed to load organizations.');
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [search, statusFilter]);
+  }, []);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  const filteredOrgs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return orgs.filter((org) => {
+      if (statusFilter && String(org.status || '').toLowerCase() !== statusFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = `${org.name || ''} ${org.area || ''} ${org.email || ''} ${org.registration_number || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [orgs, search, statusFilter]);
 
   const handleToggleStatus = async (org, nextStatus) => {
     setError(null);
@@ -40,7 +58,7 @@ export function AdminOrganizationsSection() {
     try {
       const res = await api.adminUpdateOrganizationStatus(org.id, nextStatus);
       setSuccess(res.message || 'Organization status updated.');
-      await load();
+      await load(true);
       if (detail?.organization?.id === org.id) {
         const refreshed = await api.adminOrganizationDetail(org.id);
         setDetail(refreshed);
@@ -97,7 +115,7 @@ export function AdminOrganizationsSection() {
 
       {loading ? (
         <AdminLoadingState />
-      ) : orgs.length === 0 ? (
+      ) : filteredOrgs.length === 0 ? (
         <AdminEmptyState title="No organizations matched" subtitle="Adjust filters or await new organization registrations." />
       ) : (
         <div className="bg-white rounded-2xl border border-[#D8DEE8] overflow-hidden">
@@ -114,7 +132,7 @@ export function AdminOrganizationsSection() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {orgs.map((org) => (
+                {filteredOrgs.map((org) => (
                   <tr key={org.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2.5">

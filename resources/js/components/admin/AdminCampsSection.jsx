@@ -1,45 +1,81 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from './AdminUi';
-import { Search, Home, UserCheck } from 'lucide-react';
+import { Search, Home, UserCheck, RefreshCw } from 'lucide-react';
 
 export function AdminCampsSection() {
   const [camps, setCamps] = useState([]);
   const [orgs, setOrgs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [orgFilter, setOrgFilter] = useState('');
+  const requestSeqRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    const seq = ++requestSeqRef.current;
+    if (silent) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const qs = new URLSearchParams();
-      if (search.trim()) qs.set('search', search.trim());
-      if (statusFilter) qs.set('status', statusFilter);
-      if (orgFilter) qs.set('organization_id', orgFilter);
-      const res = await api.adminCamps(qs.toString() ? `?${qs.toString()}` : '');
+      const res = await api.adminCamps();
+      if (seq !== requestSeqRef.current) return;
       setCamps(res.camps || []);
       setOrgs(res.organizations || []);
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setError(err.message || 'Failed to load relief camps.');
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [search, statusFilter, orgFilter]);
+  }, []);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  const filteredCamps = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return camps.filter((c) => {
+      if (statusFilter && String(c.status || '').toUpperCase() !== statusFilter) {
+        return false;
+      }
+      if (orgFilter && String(c.organization_id || '') !== String(orgFilter)) {
+        return false;
+      }
+      if (q) {
+        const hay = `${c.shelter_name || ''} ${c.area || ''} ${c.address || ''} ${c.organization_name || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [camps, search, statusFilter, orgFilter]);
+
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-lg font-bold text-[#172033]">Relief Camp Monitoring</h2>
-        <p className="text-xs text-[#5B6475]">System-wide read-only visibility across all shelters, capacity utilization, and assigned Camp Admins.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-[#172033]">Relief Camp Monitoring</h2>
+          <p className="text-xs text-[#5B6475]">System-wide read-only visibility across all shelters, capacity utilization, and assigned Camp Admins.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => load(true)}
+          disabled={loading || refreshing}
+          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-[#D8DEE8] bg-white hover:bg-slate-50 text-xs font-semibold text-[#172033] disabled:opacity-60 cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          Refresh
+        </button>
       </div>
 
       <AdminBanner error={error} onDismiss={() => setError(null)} />
@@ -71,7 +107,7 @@ export function AdminCampsSection() {
 
       {loading ? (
         <AdminLoadingState />
-      ) : camps.length === 0 ? (
+      ) : filteredCamps.length === 0 ? (
         <AdminEmptyState title="No relief camps matched" subtitle="Adjust search or organization filters." />
       ) : (
         <div className="bg-white rounded-2xl border border-[#D8DEE8] overflow-hidden">
@@ -88,7 +124,7 @@ export function AdminCampsSection() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {camps.map((c) => (
+                {filteredCamps.map((c) => (
                   <tr key={c.shelter_id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">

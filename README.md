@@ -15,7 +15,7 @@
 - Enable citizens to submit SOS alerts (online or via P2P offline relay) and track rescue progress in real time.
 - Provide system-wide oversight for **System Admins** across organizations, users, disasters, SOS requests, shelters, and resources.
 - Support organization-level logistics for **Organizations** and camp-level coordination for **Camp Admins**.
-- Power the **Android Volunteer App** via secure Sanctum REST APIs for assignments, field reports, and 60-second dynamic Camp QR attendance tracking.
+- Power the **Android Volunteer App** via secure Sanctum REST APIs for assignments, field reports, PIN verification, and attendance tracking.
 
 ---
 
@@ -25,7 +25,7 @@
 - **System Admin Command Center:** Multi-organization management, user role/status control, disaster declarations, SOS triage & dispatch, analytics, and audit logs.
 - **Organization Hub:** Scoped shelter management, supply inventory tracking, distributions, and volunteer dispatch.
 - **Camp Admin Portal:** Scoped exclusively to the admin's assigned relief camp — occupancy monitoring, capacity requests, volunteer task coordination, interactive Leaflet map, view-only nearby SOS monitoring, and supply requests.
-- **QR/PIN Volunteer Verification & Attendance:** Dynamic 60-second rotating Camp Gate QR (`CQR-...`, SHA-256 hashed, single-use per volunteer per session), 6-digit one-time PIN backup, live active check-in / on-duty tracking, separate Start Duty / End Duty timestamps, and attendance history.
+- **PIN Volunteer Verification & Attendance:** Single-use expiring 6-digit PIN verification, live active check-in / on-duty tracking, separate Start Duty / End Duty timestamps, and attendance history.
 - **Android Mobile Integration:** Full REST API contract in [`docs/ANDROID_API_CONTRACT.md`](docs/ANDROID_API_CONTRACT.md) for volunteers and mobile citizen workflows (volunteers have no web dashboard).
 
 ---
@@ -33,7 +33,7 @@
 ## 3. Technologies Used
 
 - **Backend:** PHP 8.4 / 8.5, Laravel 13, Laravel Sanctum
-- **Frontend:** React 19, Vite, Tailwind CSS v4, Leaflet, Lucide React, `qrcode`
+- **Frontend:** React 19, Vite, Tailwind CSS v4, Leaflet, Lucide React
 - **Database:** TiDB Cloud Serverless (MySQL-compatible over TLS), SQLite (isolated PHPUnit tests)
 - **Hosting & CI/CD:** Wasmer Edge (`wasmer.toml`, `app.yaml`), GitHub Actions
 
@@ -51,7 +51,7 @@ flowchart LR
 ```
 
 - **[`server.php`](server.php)** serves compiled React assets from `public/` and routes `/api/admin/*`, `/api/camp-admin/*`, `/api/volunteer/*`, `/api/assignments/*`, `/api/v1/*`, and SOS endpoints directly into Laravel (`public/index.php`).
-- Role-based middleware (`EnsureAdminRole`, `EnsureCampAdminRole`) and `VolunteerVerificationService` enforce authorization, camp scoping, QR expiry/single-use rules, and rate limits server-side.
+- Role-based middleware (`EnsureAdminRole`, `EnsureCampAdminRole`) and `VolunteerVerificationService` enforce authorization, camp scoping, PIN expiry/lockout rules, and rate limits server-side.
 
 ---
 
@@ -105,8 +105,8 @@ Base URL: `https://webapp.wasmer.app/api` (or `http://127.0.0.1:8000/api` locall
 | :--- | :--- | :--- |
 | **Auth** | `POST /login`, `POST /logout`, `GET /me` | Web portal authentication & session profile |
 | **Admin** | `GET /admin/overview`, `/admin/organizations*`, `/admin/users*`, `/admin/disasters*`, `/admin/sos-requests*`, `/admin/rescue-coordination*` | System-wide monitoring & dispatch (`auth:sanctum`, `admin`) |
-| **Camp Admin** | `GET /camp-admin/overview`, `GET\|PUT /camp-admin/occupancy`, `POST /camp-admin/qr/generate`, `POST /camp-admin/verify`, `GET /camp-admin/attendance`, `POST /camp-admin/attendance/{id}/start-duty`, `POST /camp-admin/attendance/{id}/check-out`, `GET /camp-admin/map` | Assigned camp management, 60s dynamic QR, duty & SOS monitoring (`auth:sanctum`, `camp_admin`) |
-| **Android Volunteer** | `POST /volunteer/login`, `POST /volunteer/register`, `POST /volunteer/camp-qr/preview`, `POST /volunteer/camp-qr/check-in`, `POST /volunteer/attendance/start-duty`, `POST /volunteer/attendance/check-out`, `GET /volunteer/attendance`, `POST /volunteer/pin/regenerate` | Mobile responder auth, Camp QR check-in & duty lifecycle (`auth:sanctum`) |
+| **Camp Admin** | `GET /camp-admin/overview`, `GET\|PUT /camp-admin/occupancy`, `POST /camp-admin/verify`, `GET /camp-admin/attendance`, `POST /camp-admin/attendance/{id}/start-duty`, `POST /camp-admin/attendance/{id}/check-out`, `GET /camp-admin/map` | Assigned camp management, PIN verification, duty & SOS monitoring (`auth:sanctum`, `camp_admin`) |
+| **Android Volunteer** | `POST /volunteer/login`, `POST /volunteer/register`, `GET /volunteer/pin`, `POST /volunteer/pin/regenerate`, `POST /volunteer/attendance/start-duty`, `POST /volunteer/attendance/check-out`, `GET /volunteer/attendance` | Mobile responder auth, PIN & duty attendance lifecycle (`auth:sanctum`) |
 | **Citizen & v1** | `POST /emergency-alerts`, `GET /emergency-alerts/track/{trackingCode}`, `POST /offline-alerts/sync`, `GET /v1/disaster-events`, `GET /v1/shelters/nearby` | Citizen SOS, tracking, offline relay, and nearby shelters |
 
 ---
