@@ -23,7 +23,10 @@ export function AdminOrganizationsSection() {
     try {
       const res = await api.adminOrganizations();
       if (seq !== requestSeqRef.current) return;
-      setOrgs(res.organizations || []);
+      if (!Array.isArray(res?.organizations)) {
+        throw new Error('Unexpected response while loading organizations.');
+      }
+      setOrgs(res.organizations);
     } catch (err) {
       if (seq !== requestSeqRef.current) return;
       setError(err.message || 'Failed to load organizations.');

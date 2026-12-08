@@ -26,8 +26,11 @@ export function AdminCampsSection() {
     try {
       const res = await api.adminCamps();
       if (seq !== requestSeqRef.current) return;
-      setCamps(res.camps || []);
-      setOrgs(res.organizations || []);
+      if (!Array.isArray(res?.camps)) {
+        throw new Error('Unexpected response while loading relief camps.');
+      }
+      setCamps(res.camps);
+      setOrgs(Array.isArray(res.organizations) ? res.organizations : []);
     } catch (err) {
       if (seq !== requestSeqRef.current) return;
       setError(err.message || 'Failed to load relief camps.');

@@ -2,13 +2,14 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from './AdminUi';
-import { Search, UserCheck, UserX } from 'lucide-react';
+import { Search, UserCheck, UserX, RefreshCw } from 'lucide-react';
 
 export function AdminUsersSection({ currentUser }) {
   const [users, setUsers] = useState([]);
   const [orgs, setOrgs] = useState([]);
   const [shelters, setShelters] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
   const [roleFilter, setRoleFilter] = useState('');
@@ -17,22 +18,28 @@ export function AdminUsersSection({ currentUser }) {
 
   const load = useCallback(async (silent = false) => {
     const seq = ++requestSeqRef.current;
-    if (!silent) {
+    if (silent) {
+      setRefreshing(true);
+    } else {
       setLoading(true);
     }
     setError(null);
     try {
       const res = await api.adminUsers();
       if (seq !== requestSeqRef.current) return;
-      setUsers(res.users || []);
-      setOrgs(res.organizations || []);
-      setShelters(res.shelters || []);
+      if (!Array.isArray(res?.users)) {
+        throw new Error('Unexpected response while loading user accounts.');
+      }
+      setUsers(res.users);
+      setOrgs(Array.isArray(res.organizations) ? res.organizations : []);
+      setShelters(Array.isArray(res.shelters) ? res.shelters : []);
     } catch (err) {
       if (seq !== requestSeqRef.current) return;
       setError(err.message || 'Failed to load user accounts.');
     } finally {
       if (seq === requestSeqRef.current) {
         setLoading(false);
+        setRefreshing(false);
       }
     }
   }, []);
@@ -98,9 +105,20 @@ export function AdminUsersSection({ currentUser }) {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-lg font-bold text-[#172033]">User &amp; Role Management</h2>
-        <p className="text-xs text-[#5B6475]">Inspect Admins, Organizations, Camp Admins, and Volunteers; manage roles and account activation cleanly.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-[#172033]">User &amp; Role Management</h2>
+          <p className="text-xs text-[#5B6475]">Inspect Admins, Organizations, Camp Admins, and Volunteers; manage roles and account activation cleanly.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => load(true)}
+          disabled={loading || refreshing}
+          className="h-9 px-3 rounded-xl border border-[#D8DEE8] bg-white text-xs font-semibold text-[#172033] hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          Refresh
+        </button>
       </div>
 
       <AdminBanner error={error} success={success} onDismiss={() => { setError(null); setSuccess(null); }} />
@@ -127,12 +145,20 @@ export function AdminUsersSection({ currentUser }) {
           <option value="camp_admin">Camp Admin</option>
           <option value="volunteer">Volunteer</option>
         </select>
+        {!loading && (
+          <span className="text-[11px] font-medium text-[#5B6475]">
+            {filteredUsers.length} of {users.length} users
+          </span>
+        )}
       </div>
 
       {loading ? (
         <AdminLoadingState />
       ) : filteredUsers.length === 0 ? (
-        <AdminEmptyState title="No users found" subtitle="Try adjusting the role or search filter." />
+        <AdminEmptyState
+          title={users.length === 0 ? 'No user accounts loaded' : 'No users found'}
+          subtitle={users.length === 0 ? 'No user records were returned by the server. Click Refresh to retry.' : 'Try adjusting the role or search filter.'}
+        />
       ) : (
         <div className="bg-white rounded-2xl border border-[#D8DEE8] overflow-hidden">
           <div className="overflow-x-auto">

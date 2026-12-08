@@ -39,9 +39,12 @@ export function AdminSosSection() {
     try {
       const res = await api.adminSosRequests();
       if (seq !== requestSeqRef.current) return;
-      setRequests(res.requests || []);
-      setOrgs(res.organizations || []);
-      setVolunteers(res.volunteers || []);
+      if (!Array.isArray(res?.requests)) {
+        throw new Error('Unexpected response while loading SOS requests.');
+      }
+      setRequests(res.requests);
+      setOrgs(Array.isArray(res.organizations) ? res.organizations : []);
+      setVolunteers(Array.isArray(res.volunteers) ? res.volunteers : []);
     } catch (err) {
       if (seq !== requestSeqRef.current) return;
       setError(err.message || 'Failed to load SOS requests.');

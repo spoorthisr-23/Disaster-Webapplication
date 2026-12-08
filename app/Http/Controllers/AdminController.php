@@ -38,8 +38,8 @@ class AdminController extends Controller
      */
     public function overview(): JsonResponse
     {
-        $allRequests = EmergencyRequest::all();
-        $pendingSosCount = $allRequests->filter(
+        $requestSummaryRows = EmergencyRequest::select(['status', 'priority'])->get();
+        $pendingSosCount = $requestSummaryRows->filter(
             fn ($r) => in_array(strtolower((string) $r->status), ['pending', 'submitted', 'pending_approval'], true)
         )->count();
 
@@ -47,44 +47,71 @@ class AdminController extends Controller
             ->whereIn('status', self::ACTIVE_RESCUE_STATUSES)
             ->count();
 
-        $activeRequestOps = $allRequests->filter(
+        $activeRequestOps = $requestSummaryRows->filter(
             fn ($r) => in_array(strtolower((string) $r->status), ['assigned', 'accepted', 'in_progress', 'approved'], true)
         )->count();
 
-        $totalResourceUnits = (int) Resource::sum('quantity_available');
-        $lowStockCount = Resource::where('quantity_available', '<=', self::LOW_STOCK_THRESHOLD)->count();
+        $resourceStats = Resource::selectRaw(
+            'COALESCE(SUM(quantity_available), 0) as total_units, SUM(CASE WHEN quantity_available <= ? THEN 1 ELSE 0 END) as low_stock',
+            [self::LOW_STOCK_THRESHOLD]
+        )->first();
+        $totalResourceUnits = (int) ($resourceStats?->total_units ?? 0);
+        $lowStockCount = (int) ($resourceStats?->low_stock ?? 0);
 
-        $sosByStatus = EmergencyRequest::select('status', DB::raw('COUNT(*) as count'))
+        $sosByStatus = $requestSummaryRows
             ->groupBy('status')
-            ->get()
-            ->map(fn ($row) => ['label' => ucfirst(str_replace('_', ' ', (string) $row->status)), 'status' => $row->status, 'count' => (int) $row->count])
+            ->map(function ($group, $status) {
+                $statusVal = $group->first()?->status ?? $status;
+                return [
+                    'label' => ucfirst(str_replace('_', ' ', (string) $statusVal)),
+                    'status' => $statusVal,
+                    'count' => $group->count(),
+                ];
+            })
             ->values();
 
-        $sosByPriority = EmergencyRequest::select('priority', DB::raw('COUNT(*) as count'))
+        $sosByPriority = $requestSummaryRows
             ->groupBy('priority')
-            ->get()
-            ->map(fn ($row) => ['label' => ucfirst((string) $row->priority), 'priority' => $row->priority, 'count' => (int) $row->count])
+            ->map(function ($group, $priority) {
+                $priorityVal = $group->first()?->priority ?? $priority;
+                return [
+                    'label' => ucfirst((string) $priorityVal),
+                    'priority' => $priorityVal,
+                    'count' => $group->count(),
+                ];
+            })
             ->values();
 
-        $disastersByType = DisasterEvent::select('type', DB::raw('COUNT(*) as count'))
+        $disasterRows = DisasterEvent::select(['type', 'status'])->get();
+        $disastersByType = $disasterRows
             ->groupBy('type')
-            ->get()
-            ->map(fn ($row) => ['label' => ucfirst((string) $row->type), 'type' => $row->type, 'count' => (int) $row->count])
+            ->map(function ($group, $type) {
+                $typeVal = $group->first()?->type ?? $type;
+                return [
+                    'label' => ucfirst((string) $typeVal),
+                    'type' => $typeVal,
+                    'count' => $group->count(),
+                ];
+            })
             ->values();
+
+        $orgStats = Organization::selectRaw("COUNT(*) as total, SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active")->first();
+        $volStats = Volunteer::selectRaw('COUNT(*) as total, SUM(CASE WHEN is_available = 1 THEN 1 ELSE 0 END) as available')->first();
+        $campStats = Shelter::selectRaw("COUNT(*) as total, SUM(CASE WHEN status = 'OPEN' THEN 1 ELSE 0 END) as open_count")->first();
 
         return response()->json([
             'metrics' => [
-                'total_organizations' => Organization::count(),
-                'active_organizations' => Organization::where('status', 'active')->count(),
-                'total_volunteers' => Volunteer::count(),
-                'available_volunteers' => Volunteer::where('is_available', true)->count(),
-                'total_camps' => Shelter::count(),
-                'open_camps' => Shelter::where('status', 'OPEN')->count(),
-                'total_sos_requests' => $allRequests->count(),
+                'total_organizations' => (int) ($orgStats?->total ?? 0),
+                'active_organizations' => (int) ($orgStats?->active ?? 0),
+                'total_volunteers' => (int) ($volStats?->total ?? 0),
+                'available_volunteers' => (int) ($volStats?->available ?? 0),
+                'total_camps' => (int) ($campStats?->total ?? 0),
+                'open_camps' => (int) ($campStats?->open_count ?? 0),
+                'total_sos_requests' => $requestSummaryRows->count(),
                 'pending_sos_requests' => $pendingSosCount,
                 'active_rescue_operations' => max($activeAssignmentsCount, $activeRequestOps),
-                'active_disaster_events' => DisasterEvent::where('status', 'active')->count(),
-                'total_disaster_events' => DisasterEvent::count(),
+                'active_disaster_events' => $disasterRows->where('status', 'active')->count(),
+                'total_disaster_events' => $disasterRows->count(),
                 'total_resource_units' => $totalResourceUnits,
                 'low_stock_resources' => $lowStockCount,
                 'total_distributions' => Distribution::count(),
@@ -94,7 +121,7 @@ class AdminController extends Controller
                 'sos_by_priority' => $sosByPriority,
                 'disasters_by_type' => $disastersByType,
             ],
-            'recent_activities' => array_slice($this->buildUnifiedActivityFeed(), 0, 10),
+            'recent_activities' => array_slice($this->buildUnifiedActivityFeed(10), 0, 10),
         ]);
     }
 
@@ -501,7 +528,11 @@ class AdminController extends Controller
                 ->orWhere('location_name', 'like', $s));
         }
 
-        $requests = $query->get()->map(fn ($r) => $this->formatSosRequest($r));
+        $requests = [];
+        foreach ($query->get() as $r) {
+            /** @var EmergencyRequest $r */
+            $requests[] = $this->formatSosRequest($r);
+        }
 
         return response()->json([
             'requests' => $requests,
@@ -609,13 +640,17 @@ class AdminController extends Controller
      */
     public function rescueCoordination(): JsonResponse
     {
-        $unassigned = EmergencyRequest::with(['disasterEvent', 'organization'])
+        $unassigned = [];
+        $unassignedRows = EmergencyRequest::with(['disasterEvent', 'organization'])
             ->whereNull('assigned_volunteer_id')
             ->whereNotIn('status', self::TERMINAL_SOS_STATUSES)
             ->orderByRaw("CASE priority WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 ELSE 4 END")
             ->orderByDesc('id')
-            ->get()
-            ->map(fn ($r) => $this->formatSosRequest($r));
+            ->get();
+        foreach ($unassignedRows as $r) {
+            /** @var EmergencyRequest $r */
+            $unassigned[] = $this->formatSosRequest($r);
+        }
 
         $assignments = VolunteerAssignment::with(['volunteer', 'emergencyRequest.disasterEvent', 'shelter', 'assignedByUser'])
             ->orderByDesc('id')
@@ -1067,11 +1102,12 @@ class AdminController extends Controller
         ]);
     }
 
-    private function buildUnifiedActivityFeed(): array
+    private function buildUnifiedActivityFeed(int $limit = 80): array
     {
         $items = [];
+        $sourceLimit = static fn (int $default) => min($default, $limit);
 
-        foreach (AdminActivityLog::with('actor')->orderByDesc('id')->limit(30)->get() as $log) {
+        foreach (AdminActivityLog::with('actor')->orderByDesc('id')->limit($sourceLimit(30))->get() as $log) {
             $items[] = [
                 'id' => 'admin-' . $log->id,
                 'category' => 'admin',
@@ -1082,7 +1118,7 @@ class AdminController extends Controller
             ];
         }
 
-        foreach (EmergencyRequestStatusHistory::with(['emergencyRequest', 'changedByUser'])->orderByDesc('id')->limit(25)->get() as $h) {
+        foreach (EmergencyRequestStatusHistory::with(['emergencyRequest', 'changedByUser'])->orderByDesc('id')->limit($sourceLimit(25))->get() as $h) {
             $code = $h->emergencyRequest?->request_number ?? "#{$h->emergency_request_id}";
             $items[] = [
                 'id' => 'sos-hist-' . $h->id,
@@ -1094,7 +1130,7 @@ class AdminController extends Controller
             ];
         }
 
-        foreach (EmergencyRequest::orderByDesc('id')->limit(20)->get() as $req) {
+        foreach (EmergencyRequest::orderByDesc('id')->limit($sourceLimit(20))->get() as $req) {
             $items[] = [
                 'id' => 'req-' . $req->id,
                 'category' => 'sos',
@@ -1105,7 +1141,7 @@ class AdminController extends Controller
             ];
         }
 
-        foreach (VolunteerAssignment::with(['volunteer', 'emergencyRequest', 'assignedByUser'])->orderByDesc('id')->limit(20)->get() as $a) {
+        foreach (VolunteerAssignment::with(['volunteer', 'emergencyRequest', 'assignedByUser'])->orderByDesc('id')->limit($sourceLimit(20))->get() as $a) {
             $target = $a->emergencyRequest?->request_number ?? 'Relief Camp #' . $a->shelter_id;
             $items[] = [
                 'id' => 'assign-' . $a->id,
@@ -1117,7 +1153,7 @@ class AdminController extends Controller
             ];
         }
 
-        foreach (DisasterEvent::orderByDesc('updated_at')->limit(10)->get() as $evt) {
+        foreach (DisasterEvent::orderByDesc('updated_at')->limit($sourceLimit(10))->get() as $evt) {
             $items[] = [
                 'id' => 'evt-' . $evt->id,
                 'category' => 'disaster',
@@ -1128,7 +1164,7 @@ class AdminController extends Controller
             ];
         }
 
-        foreach (Organization::orderByDesc('updated_at')->limit(10)->get() as $org) {
+        foreach (Organization::orderByDesc('updated_at')->limit($sourceLimit(10))->get() as $org) {
             $items[] = [
                 'id' => 'org-' . $org->id,
                 'category' => 'organization',
@@ -1146,6 +1182,6 @@ class AdminController extends Controller
             return $tb <=> $ta;
         });
 
-        return array_slice($items, 0, 80);
+        return array_slice($items, 0, $limit);
     }
 }
