@@ -53,26 +53,29 @@ export function App() {
     return window.location.pathname === '/login';
   });
 
-  // Keep stored user profile and assigned camp/org synced with server state
+  // Keep stored user profile synced on page reload without colliding with fresh login
   useEffect(() => {
     const token = localStorage.getItem('auth_token');
     if (!token) return;
     let cancelled = false;
-    api
-      .getMe()
-      .then((res) => {
-        if (cancelled || !res?.user) return;
-        localStorage.setItem('auth_user', JSON.stringify(res.user));
-        setUser(res.user);
-        setActiveTab((prev) =>
-          ['dashboard', 'camp_admin', 'admin', 'organization'].includes(prev)
-            ? resolveDefaultTabForUser(res.user)
-            : prev
-        );
-      })
-      .catch(() => {});
+    const timer = setTimeout(() => {
+      api
+        .getMe()
+        .then((res) => {
+          if (cancelled || !res?.user) return;
+          localStorage.setItem('auth_user', JSON.stringify(res.user));
+          setUser(res.user);
+          setActiveTab((prev) =>
+            ['dashboard', 'camp_admin', 'admin', 'organization'].includes(prev)
+              ? resolveDefaultTabForUser(res.user)
+              : prev
+          );
+        })
+        .catch(() => {});
+    }, 1500);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, []);
 

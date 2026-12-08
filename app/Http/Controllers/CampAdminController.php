@@ -75,10 +75,11 @@ class CampAdminController extends Controller
             ->where('quantity', '<=', self::LOW_STOCK_THRESHOLD)
             ->count();
 
-        $relevantSos = $this->fetchRelevantSosCollection($camp);
-        $pendingSosCount = $relevantSos->filter(
-            fn ($r) => in_array(strtolower((string) $r['status']), ['submitted', 'pending', 'pending_approval'], true)
-        )->count();
+        $pendingSosCount = EmergencyRequest::where('shelter_id', $campId)
+            ->whereNotIn('request_type', ['shelter_expansion', 'new_shelter_request'])
+            ->whereNotIn('status', ['cancelled'])
+            ->whereIn('status', ['submitted', 'pending', 'pending_approval'])
+            ->count();
 
         $capacity = max(1, (int) $camp->capacity);
         $occupancy = (int) $camp->current_occupancy;
@@ -98,7 +99,7 @@ class CampAdminController extends Controller
                 'relevant_pending_sos' => $pendingSosCount,
                 'unread_notifications_count' => $this->campNotificationsFor($request->user(), $camp, true)->count(),
             ],
-            'recent_activities' => array_slice($this->buildCampActivityFeed($camp), 0, 10),
+            'recent_activities' => array_slice($this->buildCampActivityFeed($camp, 5), 0, 10),
         ]);
     }
 
@@ -766,14 +767,17 @@ class CampAdminController extends Controller
         $user = $request->user();
         $unreadOnly = $request->boolean('unread_only');
 
-        $campNotifications = $this->campNotificationsFor($user, $camp, $unreadOnly);
-        $items = $campNotifications->take(30)
+        $allCampNotifications = $this->campNotificationsFor($user, $camp, false);
+        $unreadCount = $allCampNotifications->whereNull('read_at')->count();
+        $filtered = $unreadOnly ? $allCampNotifications->whereNull('read_at')->values() : $allCampNotifications;
+
+        $items = $filtered->take(30)
             ->map(fn ($notification) => $this->notificationService->formatNotification($notification))
             ->values();
 
         return response()->json([
             'camp' => $this->formatCamp($camp),
-            'unread_count' => $this->campNotificationsFor($user, $camp, true)->count(),
+            'unread_count' => $unreadCount,
             'notifications' => $items,
         ]);
     }
@@ -831,7 +835,7 @@ class CampAdminController extends Controller
     public function mapData(Request $request): JsonResponse
     {
         $camp = $this->resolveAssignedCamp($request);
-        $relevantSos = $this->fetchRelevantSosCollection($camp)
+        $relevantSos = $this->fetchRelevantSosCollection($camp, false, false)
             ->filter(fn ($r) => $this->hasValidCoords($r['latitude'], $r['longitude']))
             ->values();
 
@@ -860,11 +864,20 @@ class CampAdminController extends Controller
             ])->values();
 
         // ONLY camp-assigned volunteers who voluntarily shared GPS location
-        $campVolIds = $this->campVolunteerIds($camp->shelter_id);
-        $volunteers = Volunteer::whereIn('volunteer_id', $campVolIds ?: [0])
-            ->whereNotNull('location_shared_at')
+        $campId = (int) $camp->shelter_id;
+        $volunteers = Volunteer::whereNotNull('location_shared_at')
             ->whereNotNull('current_latitude')
             ->whereNotNull('current_longitude')
+            ->where(function ($q) use ($campId) {
+                $q->where('shelter_id', $campId)
+                    ->orWhereIn('volunteer_id', function ($sub) use ($campId) {
+                        $sub->select('volunteer_id')
+                            ->from('volunteer_assignments')
+                            ->where('shelter_id', $campId)
+                            ->where('assignment_type', 'relief_camp')
+                            ->whereIn('status', ['assigned', 'accepted', 'in_progress']);
+                    });
+            })
             ->get()
             ->map(fn ($v) => [
                 'volunteer_id' => $v->volunteer_id,
@@ -960,25 +973,30 @@ class CampAdminController extends Controller
         return array_values(array_unique(array_merge($direct, $assigned)));
     }
 
-    private function fetchRelevantSosCollection(Shelter $camp, bool $includeCancelled = false)
+    private function fetchRelevantSosCollection(Shelter $camp, bool $includeCancelled = false, bool $withHistories = true)
     {
-        return EmergencyRequest::with(['disasterEvent', 'shelter', 'statusHistories'])
+        $relations = $withHistories ? ['disasterEvent', 'statusHistories'] : ['disasterEvent'];
+
+        $rows = EmergencyRequest::with($relations)
             ->where('shelter_id', (int) $camp->shelter_id)
             ->whereNotIn('request_type', ['shelter_expansion', 'new_shelter_request'])
             ->orderByDesc('id')
-            ->get()
-            ->map(function ($r) use ($camp, $includeCancelled) {
-                if (stripos((string) $r->request_type, 'Shelter') !== false && (string) $r->status === 'pending_approval') {
-                    return null;
-                }
-                if (! $includeCancelled && strtolower((string) $r->status) === 'cancelled') {
-                    return null;
-                }
+            ->get();
 
-                return $this->formatCampSos($r, $camp);
-            })
-            ->filter()
-            ->values();
+        $items = [];
+        foreach ($rows as $r) {
+            /** @var EmergencyRequest $r */
+            if (stripos((string) $r->request_type, 'Shelter') !== false && (string) $r->status === 'pending_approval') {
+                continue;
+            }
+            if (! $includeCancelled && strtolower((string) $r->status) === 'cancelled') {
+                continue;
+            }
+            $r->setRelation('shelter', $camp);
+            $items[] = $this->formatCampSos($r, $camp);
+        }
+
+        return collect($items);
     }
 
     private function formatCampSos(EmergencyRequest $r, Shelter $camp): array
@@ -1045,12 +1063,12 @@ class CampAdminController extends Controller
         ];
     }
 
-    private function buildCampActivityFeed(Shelter $camp): array
+    private function buildCampActivityFeed(Shelter $camp, int $perSourceLimit = 15): array
     {
         $campId = $camp->shelter_id;
         $items = [];
 
-        foreach (VolunteerAttendance::with('volunteer')->where('shelter_id', $campId)->orderByDesc('id')->limit(15)->get() as $att) {
+        foreach (VolunteerAttendance::with('volunteer')->where('shelter_id', $campId)->orderByDesc('id')->limit($perSourceLimit)->get() as $att) {
             $items[] = [
                 'id' => 'att-' . $att->id,
                 'category' => 'attendance',
@@ -1059,7 +1077,7 @@ class CampAdminController extends Controller
             ];
         }
 
-        foreach (VolunteerTask::with('volunteer')->where('shelter_id', $campId)->orderByDesc('id')->limit(15)->get() as $t) {
+        foreach (VolunteerTask::with('volunteer')->where('shelter_id', $campId)->orderByDesc('id')->limit($perSourceLimit)->get() as $t) {
             $items[] = [
                 'id' => 'task-' . $t->id,
                 'category' => 'volunteer_task',
@@ -1068,7 +1086,9 @@ class CampAdminController extends Controller
             ];
         }
 
-        foreach (SupplyRequest::with('items.resource')->where('shelter_id', $campId)->orderByDesc('id')->limit(10)->get() as $sr) {
+        $secondaryLimit = min(10, $perSourceLimit);
+
+        foreach (SupplyRequest::with('items.resource')->where('shelter_id', $campId)->orderByDesc('id')->limit($secondaryLimit)->get() as $sr) {
             $firstItem = $sr->items->first();
             $label = $firstItem ? "{$firstItem->requested_quantity}x {$firstItem->resource?->item_name}" : "Request #{$sr->id}";
             $items[] = [
@@ -1079,7 +1099,7 @@ class CampAdminController extends Controller
             ];
         }
 
-        foreach (CampInventoryMovement::with('resource')->where('shelter_id', $campId)->orderByDesc('id')->limit(10)->get() as $m) {
+        foreach (CampInventoryMovement::with('resource')->where('shelter_id', $campId)->orderByDesc('id')->limit($secondaryLimit)->get() as $m) {
             $items[] = [
                 'id' => 'mov-' . $m->id,
                 'category' => 'inventory',
@@ -1088,7 +1108,7 @@ class CampAdminController extends Controller
             ];
         }
 
-        foreach (CampRecommendation::with('emergencyRequest')->where('shelter_id', $campId)->orderByDesc('id')->limit(10)->get() as $rec) {
+        foreach (CampRecommendation::with('emergencyRequest')->where('shelter_id', $campId)->orderByDesc('id')->limit($secondaryLimit)->get() as $rec) {
             $items[] = [
                 'id' => 'rec-' . $rec->id,
                 'category' => 'recommendation',
@@ -1139,7 +1159,8 @@ class CampAdminController extends Controller
     {
         $query = $unreadOnly ? $user->unreadNotifications() : $user->notifications();
 
-        return $query->get()
+        return $query->orderByDesc('created_at')
+            ->get()
             ->filter(fn ($notification) => (int) ($notification->data['shelter_id'] ?? 0) === (int) $camp->shelter_id)
             ->values();
     }

@@ -14,7 +14,8 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
   const [resourcesData, setResourcesData] = useState(null);
   const [supplyData, setSupplyData] = useState(null);
   const [sosData, setSosData] = useState(null);
-  const [activities, setActivities] = useState([]);
+  const [mapCache, setMapCache] = useState(null);
+  const [activities, setActivities] = useState(null);
   const [notificationsData, setNotificationsData] = useState({ unread_count: 0, notifications: [] });
   const [focusedSosId, setFocusedSosId] = useState(null);
   const [sosStatusEdits, setSosStatusEdits] = useState({});
@@ -67,16 +68,39 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
     }
   }, [onUnreadCountChange]);
 
+  const sectionCacheRef = useRef({});
+  sectionCacheRef.current = {
+    overview,
+    info: campInfo,
+    occupancy: occupancyData,
+    volunteers: volunteersData,
+    resources: resourcesData,
+    requests: supplyData,
+    sos: sosData,
+    activities,
+  };
+
   const loadSection = useCallback(async () => {
     if (activeSection === 'map' || activeSection === 'attendance') {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    const hasCached = Boolean(sectionCacheRef.current[activeSection]);
+    if (!hasCached) {
+      setLoading(true);
+    }
     setError(null);
     try {
       if (activeSection === 'overview') {
-        setOverview(await api.campAdminOverview());
+        const res = await api.campAdminOverview();
+        setOverview(res);
+        const unreadCount = res?.metrics?.unread_notifications_count ?? 0;
+        if (unreadCount === 0) {
+          setNotificationsData({ unread_count: 0, notifications: [] });
+          if (onUnreadCountChange) onUnreadCountChange(0);
+        } else {
+          loadNotifications();
+        }
       } else if (activeSection === 'info') {
         const res = await api.campAdminInfo();
         setCampInfo(res.camp);
@@ -103,6 +127,13 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
         if (sosFilters.status) qs.set('status', sosFilters.status);
         const res = await api.campAdminSosRequests(qs.toString() ? `?${qs.toString()}` : '');
         setSosData(res);
+        const unreadCount = res?.unread_notifications_count ?? 0;
+        if (unreadCount === 0) {
+          setNotificationsData({ unread_count: 0, notifications: [] });
+          if (onUnreadCountChange) onUnreadCountChange(0);
+        } else {
+          loadNotifications();
+        }
       } else if (activeSection === 'activities') {
         const res = await api.campAdminActivities();
         setActivities(res.activities || []);
@@ -112,20 +143,19 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
     } finally {
       setLoading(false);
     }
-  }, [activeSection, sosFilters]);
+  }, [activeSection, sosFilters, loadNotifications, onUnreadCountChange]);
 
   useEffect(() => {
     loadSection();
   }, [loadSection]);
 
   useEffect(() => {
-    loadNotifications();
     const timer = setInterval(() => {
       loadNotifications();
       if (activeSection === 'sos') {
         fetchSosSilent();
       }
-    }, 10000);
+    }, 20000);
     return () => clearInterval(timer);
   }, [loadNotifications, fetchSosSilent, activeSection]);
 
@@ -187,6 +217,8 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
       <CampMapView
         onNavigateSection={setActiveSection}
         focusedSosId={focusedSosId}
+        cachedMapData={mapCache}
+        onMapDataChange={setMapCache}
       />
     );
   }
@@ -795,7 +827,7 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
           )}
 
           {/* 8. RECENT ACTIVITIES */}
-          {activeSection === 'activities' && (
+          {activeSection === 'activities' && Array.isArray(activities) && (
             <div className="bg-white rounded-2xl border border-[#D8DEE8] divide-y divide-slate-100 text-xs">
               {activities.length === 0 ? (
                 <AdminEmptyState title="No camp activities yet" />

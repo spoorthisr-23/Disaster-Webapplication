@@ -28,9 +28,10 @@ function FitCampBounds({ points, focusedCoords }) {
   return null;
 }
 
-export function CampMapView({ onNavigateSection, focusedSosId = null }) {
-  const [mapData, setMapData] = useState(null);
-  const [loading, setLoading] = useState(true);
+export function CampMapView({ onNavigateSection, focusedSosId = null, cachedMapData = null, onMapDataChange }) {
+  const [mapData, setMapData] = useState(cachedMapData);
+  const [loading, setLoading] = useState(!cachedMapData);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
 
@@ -44,21 +45,29 @@ export function CampMapView({ onNavigateSection, focusedSosId = null }) {
   const [selectedSos, setSelectedSos] = useState(null);
   const [recNote, setRecNote] = useState('');
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    if (silent) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const res = await api.campAdminMap();
       setMapData(res);
+      if (onMapDataChange) {
+        onMapDataChange(res);
+      }
     } catch (err) {
       setError(err.message || 'Failed to load camp coordination map.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   useEffect(() => {
-    load();
+    load(Boolean(cachedMapData));
   }, []);
 
   useEffect(() => {
@@ -125,11 +134,12 @@ export function CampMapView({ onNavigateSection, focusedSosId = null }) {
         </div>
         <button
           type="button"
-          onClick={load}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white border border-[#D8DEE8] hover:bg-slate-50 cursor-pointer"
+          onClick={() => load(Boolean(mapData))}
+          disabled={refreshing}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white border border-[#D8DEE8] hover:bg-slate-50 cursor-pointer disabled:opacity-60"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
-          Refresh Map
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          {refreshing ? 'Refreshing...' : 'Refresh Map'}
         </button>
       </div>
 
