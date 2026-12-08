@@ -125,4 +125,4 @@
   1. Anonymous SOS (`POST /api/v1/sos-requests`, `GET /api/v1/sos-requests/{trackingCode}`, `POST .../cancel`, `POST /api/emergency-alerts`, `GET /api/emergency-alerts/track/{code}`)
   2. Offline batch sync deduplication (`POST /api/offline-alerts/sync`)
   3. Volunteer login (`POST /api/volunteer/login`), assignment accept/status, and 6-digit PIN verification → check-in → start-duty → check-out
-  4. Admin & Camp Admin endpoints generated in the same client package (`AdminApi`, `CampAdminApi`) work with role-scoped Bearer tokens.
+  4. Admin & Camp Admin endpoints generated in the same client package (`AdminApi`, `CampAdminApi` including `/camp-admin/sos-requests*` and `/camp-admin/notifications*`) work with role-scoped Bearer tokens.

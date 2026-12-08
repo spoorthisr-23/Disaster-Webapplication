@@ -45,6 +45,7 @@ export function App() {
   const [orgActiveSection, setOrgActiveSection] = useState('overview');
   const [adminSection, setAdminSection] = useState('overview');
   const [campSection, setCampSection] = useState('overview');
+  const [campUnreadCount, setCampUnreadCount] = useState(0);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   const [isAuthView, setIsAuthView] = useState(() => {
@@ -132,6 +133,7 @@ export function App() {
         setAdminSection={setAdminSection}
         campSection={campSection}
         setCampSection={setCampSection}
+        campUnreadCount={campUnreadCount}
       />
 
       {/* 2. Main Content Viewport */}
@@ -158,6 +160,7 @@ export function App() {
             <CampAdminDashboardView
               activeSection={campSection}
               setActiveSection={setCampSection}
+              onUnreadCountChange={setCampUnreadCount}
             />
           )}
           {activeTab === 'dashboard' && <DashboardView onNavigate={setActiveTab} />}

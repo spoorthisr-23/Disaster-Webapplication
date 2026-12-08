@@ -146,6 +146,13 @@ export const api = {
   campAdminStoreSupplyRequest: (data) =>
     request('/camp-admin/supply-requests', { method: 'POST', body: JSON.stringify(data) }),
   campAdminSosRequests: (params = '') => request(`/camp-admin/sos-requests${params}`),
+  campAdminUpdateSosStatus: (id, data) =>
+    request(`/camp-admin/sos-requests/${id}/status`, { method: 'PATCH', body: JSON.stringify(data) }),
+  campAdminNotifications: (params = '') => request(`/camp-admin/notifications${params}`),
+  campAdminMarkNotificationRead: (notificationId) =>
+    request(`/camp-admin/notifications/${notificationId}/read`, { method: 'POST' }),
+  campAdminMarkAllNotificationsRead: () =>
+    request('/camp-admin/notifications/read-all', { method: 'POST' }),
   campAdminMap: () => request('/camp-admin/map'),
   campAdminRecommendSos: (data) =>
     request('/camp-admin/recommendations', { method: 'POST', body: JSON.stringify(data) }),

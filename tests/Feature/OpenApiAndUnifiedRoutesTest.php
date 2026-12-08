@@ -33,6 +33,11 @@ class OpenApiAndUnifiedRoutesTest extends TestCase
         $this->assertArrayHasKey('/v1/sos-requests', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/v1/sos-requests/{trackingCode}', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/v1/sos-requests/{trackingCode}/cancel', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/camp-admin/sos-requests', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/camp-admin/sos-requests/{id}/status', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/camp-admin/notifications', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/camp-admin/notifications/{notificationId}/read', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/camp-admin/notifications/read-all', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/volunteer/login', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/organization/shelter-requests', $spec['paths'] ?? []);
     }

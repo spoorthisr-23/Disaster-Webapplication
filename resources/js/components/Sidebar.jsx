@@ -39,6 +39,7 @@ export function Sidebar({
   setAdminSection,
   campSection = 'overview',
   setCampSection,
+  campUnreadCount = 0,
 }) {
   const isAdmin = user?.role === 'admin';
   const isOrg = user?.role === 'organization';
@@ -53,7 +54,7 @@ export function Sidebar({
     { id: 'attendance', label: 'PIN Verification & Attendance', icon: KeyRound },
     { id: 'resources', label: 'Camp Resources', icon: Package },
     { id: 'requests', label: 'Resource Requests', icon: ClipboardList },
-    { id: 'sos', label: 'SOS Monitoring (View Only)', icon: Eye },
+    { id: 'sos', label: 'SOS Monitoring', icon: Eye },
     { id: 'activities', label: 'Recent Activities', icon: Activity },
   ];
 

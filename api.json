@@ -3233,6 +3233,10 @@
                                                 "relevant_pending_sos": {
                                                     "type": "integer",
                                                     "minimum": 0
+                                                },
+                                                "unread_notifications_count": {
+                                                    "type": "integer",
+                                                    "minimum": 0
                                                 }
                                             },
                                             "required": [
@@ -3245,7 +3249,8 @@
                                                 "active_camp_activities",
                                                 "pending_resource_requests",
                                                 "low_stock_alerts",
-                                                "relevant_pending_sos"
+                                                "relevant_pending_sos",
+                                                "unread_notifications_count"
                                             ]
                                         },
                                         "recent_activities": {
@@ -6197,6 +6202,9 @@
                                                     "id": {
                                                         "type": "integer"
                                                     },
+                                                    "tracking_code": {
+                                                        "type": "string"
+                                                    },
                                                     "request_number": {
                                                         "type": "string"
                                                     },
@@ -6212,6 +6220,9 @@
                                                             "null"
                                                         ]
                                                     },
+                                                    "emergency_type": {
+                                                        "type": "string"
+                                                    },
                                                     "disaster_type": {
                                                         "type": "string"
                                                     },
@@ -6219,12 +6230,6 @@
                                                         "type": "string"
                                                     },
                                                     "description": {
-                                                        "type": [
-                                                            "string",
-                                                            "null"
-                                                        ]
-                                                    },
-                                                    "location_name": {
                                                         "type": [
                                                             "string",
                                                             "null"
@@ -6242,10 +6247,50 @@
                                                             "null"
                                                         ]
                                                     },
+                                                    "location_name": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "required_resources": {
+                                                        "type": "array",
+                                                        "items": {}
+                                                    },
+                                                    "associated_camp": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "shelter_id": {
+                                                                "type": "integer"
+                                                            },
+                                                            "shelter_name": {
+                                                                "type": "string"
+                                                            },
+                                                            "area": {
+                                                                "type": "string"
+                                                            },
+                                                            "status": {
+                                                                "type": "string"
+                                                            },
+                                                            "distance_km": {
+                                                                "type": "number"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "shelter_id",
+                                                            "shelter_name",
+                                                            "area",
+                                                            "status",
+                                                            "distance_km"
+                                                        ]
+                                                    },
                                                     "distance_km": {
                                                         "type": "number"
                                                     },
                                                     "priority": {
+                                                        "type": "string"
+                                                    },
+                                                    "severity": {
                                                         "type": "string"
                                                     },
                                                     "people_affected": {
@@ -6254,38 +6299,128 @@
                                                     "status": {
                                                         "type": "string"
                                                     },
+                                                    "allowed_next_statuses": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "string"
+                                                            },
+                                                            {
+                                                                "type": "array",
+                                                                "items": {
+                                                                    "type": "string"
+                                                                },
+                                                                "minItems": 0,
+                                                                "maxItems": 0
+                                                            }
+                                                        ]
+                                                    },
+                                                    "source": {
+                                                        "type": "string"
+                                                    },
                                                     "shelter_id": {
                                                         "type": [
                                                             "integer",
                                                             "null"
                                                         ]
                                                     },
+                                                    "submitted_at": {
+                                                        "type": "string"
+                                                    },
                                                     "created_at": {
                                                         "type": [
                                                             "string",
                                                             "null"
                                                         ]
+                                                    },
+                                                    "updated_at": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "cancelled_at": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "cancellation_reason": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "status_histories": {
+                                                        "type": "array",
+                                                        "items": {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "from_status": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "to_status": {
+                                                                    "type": "string"
+                                                                },
+                                                                "note": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "changed_at": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "from_status",
+                                                                "to_status",
+                                                                "note",
+                                                                "changed_at"
+                                                            ]
+                                                        }
                                                     }
                                                 },
                                                 "required": [
                                                     "id",
+                                                    "tracking_code",
                                                     "request_number",
                                                     "requester_name",
                                                     "requester_phone",
+                                                    "emergency_type",
                                                     "disaster_type",
                                                     "request_type",
                                                     "description",
-                                                    "location_name",
                                                     "latitude",
                                                     "longitude",
+                                                    "location_name",
+                                                    "required_resources",
+                                                    "associated_camp",
                                                     "distance_km",
                                                     "priority",
+                                                    "severity",
                                                     "people_affected",
                                                     "status",
+                                                    "allowed_next_statuses",
+                                                    "source",
                                                     "shelter_id",
-                                                    "created_at"
+                                                    "submitted_at",
+                                                    "created_at",
+                                                    "updated_at",
+                                                    "cancelled_at",
+                                                    "cancellation_reason",
+                                                    "status_histories"
                                                 ]
                                             }
+                                        },
+                                        "unread_notifications_count": {
+                                            "type": "integer",
+                                            "minimum": 0
                                         },
                                         "recommendations": {
                                             "type": "array",
@@ -6297,7 +6432,692 @@
                                     "required": [
                                         "camp",
                                         "sos_requests",
+                                        "unread_notifications_count",
                                         "recommendations"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/camp-admin/sos-requests/{id}/status": {
+            "patch": {
+                "operationId": "campAdmin.updateSosStatus",
+                "summary": "Update the status of an SOS request belonging strictly to the authenticated Camp Admin's camp",
+                "tags": [
+                    "CampAdmin"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateCampSosStatusRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "SOS request status updated."
+                                        },
+                                        "sos_request": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "tracking_code": {
+                                                    "type": "string"
+                                                },
+                                                "request_number": {
+                                                    "type": "string"
+                                                },
+                                                "requester_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "requester_phone": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "emergency_type": {
+                                                    "type": "string"
+                                                },
+                                                "disaster_type": {
+                                                    "type": "string"
+                                                },
+                                                "request_type": {
+                                                    "type": "string"
+                                                },
+                                                "description": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "latitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "longitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "location_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "required_resources": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                },
+                                                "associated_camp": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "shelter_id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "shelter_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "area": {
+                                                            "type": "string"
+                                                        },
+                                                        "status": {
+                                                            "type": "string"
+                                                        },
+                                                        "distance_km": {
+                                                            "type": "number"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "shelter_id",
+                                                        "shelter_name",
+                                                        "area",
+                                                        "status",
+                                                        "distance_km"
+                                                    ]
+                                                },
+                                                "distance_km": {
+                                                    "type": "number"
+                                                },
+                                                "priority": {
+                                                    "type": "string"
+                                                },
+                                                "severity": {
+                                                    "type": "string"
+                                                },
+                                                "people_affected": {
+                                                    "type": "integer"
+                                                },
+                                                "status": {
+                                                    "type": "string"
+                                                },
+                                                "allowed_next_statuses": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "string"
+                                                        },
+                                                        {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "type": "string"
+                                                            },
+                                                            "minItems": 0,
+                                                            "maxItems": 0
+                                                        }
+                                                    ]
+                                                },
+                                                "source": {
+                                                    "type": "string"
+                                                },
+                                                "shelter_id": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "submitted_at": {
+                                                    "type": "string"
+                                                },
+                                                "created_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "updated_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "cancelled_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "cancellation_reason": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "status_histories": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "from_status": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "to_status": {
+                                                                "type": "string"
+                                                            },
+                                                            "note": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "changed_at": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "from_status",
+                                                            "to_status",
+                                                            "note",
+                                                            "changed_at"
+                                                        ]
+                                                    }
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "tracking_code",
+                                                "request_number",
+                                                "requester_name",
+                                                "requester_phone",
+                                                "emergency_type",
+                                                "disaster_type",
+                                                "request_type",
+                                                "description",
+                                                "latitude",
+                                                "longitude",
+                                                "location_name",
+                                                "required_resources",
+                                                "associated_camp",
+                                                "distance_km",
+                                                "priority",
+                                                "severity",
+                                                "people_affected",
+                                                "status",
+                                                "allowed_next_statuses",
+                                                "source",
+                                                "shelter_id",
+                                                "submitted_at",
+                                                "created_at",
+                                                "updated_at",
+                                                "cancelled_at",
+                                                "cancellation_reason",
+                                                "status_histories"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "sos_request"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "SOS request not found."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/camp-admin/notifications": {
+            "get": {
+                "operationId": "campAdmin.notifications",
+                "summary": "Retrieve persistent emergency SOS notifications for the authenticated Camp Admin",
+                "tags": [
+                    "CampAdmin"
+                ],
+                "parameters": [
+                    {
+                        "name": "unread_only",
+                        "in": "query",
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "camp": {
+                                            "type": "object",
+                                            "properties": {
+                                                "shelter_id": {
+                                                    "type": "integer"
+                                                },
+                                                "shelter_name": {
+                                                    "type": "string"
+                                                },
+                                                "camp_type": {
+                                                    "type": "string"
+                                                },
+                                                "area": {
+                                                    "type": "string"
+                                                },
+                                                "address": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "latitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "longitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "capacity": {
+                                                    "type": "integer"
+                                                },
+                                                "current_occupancy": {
+                                                    "type": "integer"
+                                                },
+                                                "available_capacity": {},
+                                                "occupancy_percent": {},
+                                                "status": {
+                                                    "type": "string"
+                                                },
+                                                "has_food": {
+                                                    "type": "boolean"
+                                                },
+                                                "has_water": {
+                                                    "type": "boolean"
+                                                },
+                                                "has_medical": {
+                                                    "type": "boolean"
+                                                },
+                                                "contact_person": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "contact_phone": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "organization_id": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "organization_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "shelter_id",
+                                                "shelter_name",
+                                                "camp_type",
+                                                "area",
+                                                "address",
+                                                "latitude",
+                                                "longitude",
+                                                "capacity",
+                                                "current_occupancy",
+                                                "available_capacity",
+                                                "occupancy_percent",
+                                                "status",
+                                                "has_food",
+                                                "has_water",
+                                                "has_medical",
+                                                "contact_person",
+                                                "contact_phone",
+                                                "organization_id",
+                                                "organization_name"
+                                            ]
+                                        },
+                                        "unread_count": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                        },
+                                        "notifications": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "string"
+                                                    },
+                                                    "type": {
+                                                        "type": "string"
+                                                    },
+                                                    "event": {},
+                                                    "emergency_request_id": {},
+                                                    "tracking_code": {},
+                                                    "shelter_id": {},
+                                                    "camp_name": {},
+                                                    "emergency_type": {},
+                                                    "description": {},
+                                                    "priority": {},
+                                                    "people_affected": {
+                                                        "type": "integer"
+                                                    },
+                                                    "latitude": {},
+                                                    "longitude": {},
+                                                    "location_name": {},
+                                                    "required_resources": {},
+                                                    "status": {},
+                                                    "submitted_at": {},
+                                                    "read_at": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "is_unread": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "created_at": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    }
+                                                },
+                                                "required": [
+                                                    "id",
+                                                    "type",
+                                                    "event",
+                                                    "emergency_request_id",
+                                                    "tracking_code",
+                                                    "shelter_id",
+                                                    "camp_name",
+                                                    "emergency_type",
+                                                    "description",
+                                                    "priority",
+                                                    "people_affected",
+                                                    "latitude",
+                                                    "longitude",
+                                                    "location_name",
+                                                    "required_resources",
+                                                    "status",
+                                                    "submitted_at",
+                                                    "read_at",
+                                                    "is_unread",
+                                                    "created_at"
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "camp",
+                                        "unread_count",
+                                        "notifications"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/camp-admin/notifications/read-all": {
+            "post": {
+                "operationId": "campAdmin.markAllNotificationsRead",
+                "summary": "Mark all unread notifications for the authenticated Camp Admin as read",
+                "tags": [
+                    "CampAdmin"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "All camp notifications marked as read."
+                                        },
+                                        "unread_count": {
+                                            "type": "integer",
+                                            "const": 0
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "unread_count"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/camp-admin/notifications/{notificationId}/read": {
+            "post": {
+                "operationId": "campAdmin.markNotificationRead",
+                "summary": "Mark a single Camp Admin notification as read (enforcing ownership by authenticated user)",
+                "tags": [
+                    "CampAdmin"
+                ],
+                "parameters": [
+                    {
+                        "name": "notificationId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Notification marked as read."
+                                        },
+                                        "notification": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "type": {
+                                                    "type": "string"
+                                                },
+                                                "event": {},
+                                                "emergency_request_id": {},
+                                                "tracking_code": {},
+                                                "shelter_id": {},
+                                                "camp_name": {},
+                                                "emergency_type": {},
+                                                "description": {},
+                                                "priority": {},
+                                                "people_affected": {
+                                                    "type": "integer"
+                                                },
+                                                "latitude": {},
+                                                "longitude": {},
+                                                "location_name": {},
+                                                "required_resources": {},
+                                                "status": {},
+                                                "submitted_at": {},
+                                                "read_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "is_unread": {
+                                                    "type": "boolean"
+                                                },
+                                                "created_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "type",
+                                                "event",
+                                                "emergency_request_id",
+                                                "tracking_code",
+                                                "shelter_id",
+                                                "camp_name",
+                                                "emergency_type",
+                                                "description",
+                                                "priority",
+                                                "people_affected",
+                                                "latitude",
+                                                "longitude",
+                                                "location_name",
+                                                "required_resources",
+                                                "status",
+                                                "submitted_at",
+                                                "read_at",
+                                                "is_unread",
+                                                "created_at"
+                                            ]
+                                        },
+                                        "unread_count": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "notification",
+                                        "unread_count"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Notification not found."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
                                     ]
                                 }
                             }
@@ -6435,6 +7255,9 @@
                                                     "id": {
                                                         "type": "integer"
                                                     },
+                                                    "tracking_code": {
+                                                        "type": "string"
+                                                    },
                                                     "request_number": {
                                                         "type": "string"
                                                     },
@@ -6450,6 +7273,9 @@
                                                             "null"
                                                         ]
                                                     },
+                                                    "emergency_type": {
+                                                        "type": "string"
+                                                    },
                                                     "disaster_type": {
                                                         "type": "string"
                                                     },
@@ -6457,12 +7283,6 @@
                                                         "type": "string"
                                                     },
                                                     "description": {
-                                                        "type": [
-                                                            "string",
-                                                            "null"
-                                                        ]
-                                                    },
-                                                    "location_name": {
                                                         "type": [
                                                             "string",
                                                             "null"
@@ -6480,10 +7300,50 @@
                                                             "null"
                                                         ]
                                                     },
+                                                    "location_name": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "required_resources": {
+                                                        "type": "array",
+                                                        "items": {}
+                                                    },
+                                                    "associated_camp": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "shelter_id": {
+                                                                "type": "integer"
+                                                            },
+                                                            "shelter_name": {
+                                                                "type": "string"
+                                                            },
+                                                            "area": {
+                                                                "type": "string"
+                                                            },
+                                                            "status": {
+                                                                "type": "string"
+                                                            },
+                                                            "distance_km": {
+                                                                "type": "number"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "shelter_id",
+                                                            "shelter_name",
+                                                            "area",
+                                                            "status",
+                                                            "distance_km"
+                                                        ]
+                                                    },
                                                     "distance_km": {
                                                         "type": "number"
                                                     },
                                                     "priority": {
+                                                        "type": "string"
+                                                    },
+                                                    "severity": {
                                                         "type": "string"
                                                     },
                                                     "people_affected": {
@@ -6492,36 +7352,122 @@
                                                     "status": {
                                                         "type": "string"
                                                     },
+                                                    "allowed_next_statuses": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "string"
+                                                            },
+                                                            {
+                                                                "type": "array",
+                                                                "items": {
+                                                                    "type": "string"
+                                                                },
+                                                                "minItems": 0,
+                                                                "maxItems": 0
+                                                            }
+                                                        ]
+                                                    },
+                                                    "source": {
+                                                        "type": "string"
+                                                    },
                                                     "shelter_id": {
                                                         "type": [
                                                             "integer",
                                                             "null"
                                                         ]
                                                     },
+                                                    "submitted_at": {
+                                                        "type": "string"
+                                                    },
                                                     "created_at": {
                                                         "type": [
                                                             "string",
                                                             "null"
                                                         ]
+                                                    },
+                                                    "updated_at": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "cancelled_at": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "cancellation_reason": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "status_histories": {
+                                                        "type": "array",
+                                                        "items": {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "from_status": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "to_status": {
+                                                                    "type": "string"
+                                                                },
+                                                                "note": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "changed_at": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "from_status",
+                                                                "to_status",
+                                                                "note",
+                                                                "changed_at"
+                                                            ]
+                                                        }
                                                     }
                                                 },
                                                 "required": [
                                                     "id",
+                                                    "tracking_code",
                                                     "request_number",
                                                     "requester_name",
                                                     "requester_phone",
+                                                    "emergency_type",
                                                     "disaster_type",
                                                     "request_type",
                                                     "description",
-                                                    "location_name",
                                                     "latitude",
                                                     "longitude",
+                                                    "location_name",
+                                                    "required_resources",
+                                                    "associated_camp",
                                                     "distance_km",
                                                     "priority",
+                                                    "severity",
                                                     "people_affected",
                                                     "status",
+                                                    "allowed_next_statuses",
+                                                    "source",
                                                     "shelter_id",
-                                                    "created_at"
+                                                    "submitted_at",
+                                                    "created_at",
+                                                    "updated_at",
+                                                    "cancelled_at",
+                                                    "cancellation_reason",
+                                                    "status_histories"
                                                 ]
                                             }
                                         },
@@ -17755,6 +18701,34 @@
                     "status"
                 ],
                 "title": "UpdateAssignmentStatusRequest"
+            },
+            "UpdateCampSosStatusRequest": {
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "pending",
+                            "processing",
+                            "assigned",
+                            "accepted",
+                            "in_progress",
+                            "resolved",
+                            "cancelled"
+                        ]
+                    },
+                    "note": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 500
+                    }
+                },
+                "required": [
+                    "status"
+                ],
+                "title": "UpdateCampSosStatusRequest"
             },
             "UpdateEmergencyAlertStatusRequest": {
                 "type": "object",

@@ -159,6 +159,8 @@ class EmergencyAlertService
                 return $alert->fresh(['shelter']);
             });
 
+            app(CampAdminNotificationService::class)->notifyCampAdminsForNewSos($alert);
+
             return ['alert' => $alert, 'duplicate' => false];
         } catch (QueryException $e) {
             // Concurrent duplicate submission hit unique index on client_message_id.

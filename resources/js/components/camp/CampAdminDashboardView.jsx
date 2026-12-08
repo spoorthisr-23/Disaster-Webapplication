@@ -1,12 +1,12 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from '../admin/AdminUi';
 import { CampMapView } from './CampMapView';
 import { CampPinVerificationSection } from './CampPinVerificationSection';
-import { Home, Users, UserCheck, Package, AlertTriangle, RefreshCw, Plus, Send, Activity, ArrowUpRight } from 'lucide-react';
+import { Home, Users, UserCheck, Package, AlertTriangle, RefreshCw, Plus, Send, Activity, ArrowUpRight, Bell, MapPin, Check, Clock } from 'lucide-react';
 
-export function CampAdminDashboardView({ activeSection = 'overview', setActiveSection }) {
+export function CampAdminDashboardView({ activeSection = 'overview', setActiveSection, onUnreadCountChange }) {
   const [overview, setOverview] = useState(null);
   const [campInfo, setCampInfo] = useState(null);
   const [occupancyData, setOccupancyData] = useState(null);
@@ -15,8 +15,12 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
   const [supplyData, setSupplyData] = useState(null);
   const [sosData, setSosData] = useState(null);
   const [activities, setActivities] = useState([]);
+  const [notificationsData, setNotificationsData] = useState({ unread_count: 0, notifications: [] });
+  const [focusedSosId, setFocusedSosId] = useState(null);
+  const [sosStatusEdits, setSosStatusEdits] = useState({});
 
   const [loading, setLoading] = useState(true);
+  const [refreshingSos, setRefreshingSos] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
 
@@ -28,6 +32,40 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
   const [supplyForm, setSupplyForm] = useState({ resource_id: '', requested_quantity: 50, urgency: 'high', reason: '' });
   const [sosFilters, setSosFilters] = useState({ severity: '', status: '' });
   const [recForms, setRecForms] = useState({});
+  const sosFiltersRef = useRef(sosFilters);
+  sosFiltersRef.current = sosFilters;
+
+  const fetchSosSilent = useCallback(async (filtersOverride) => {
+    const activeFilters = filtersOverride || sosFiltersRef.current;
+    const qs = new URLSearchParams();
+    if (activeFilters.severity) qs.set('severity', activeFilters.severity);
+    if (activeFilters.status) qs.set('status', activeFilters.status);
+    setRefreshingSos(true);
+    try {
+      const res = await api.campAdminSosRequests(qs.toString() ? `?${qs.toString()}` : '');
+      setSosData(res);
+    } catch {
+      // keep existing SOS view visible during background refresh
+    } finally {
+      setRefreshingSos(false);
+    }
+  }, []);
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      const res = await api.campAdminNotifications();
+      const unreadCount = res.unread_count ?? 0;
+      setNotificationsData({
+        unread_count: unreadCount,
+        notifications: res.notifications || [],
+      });
+      if (onUnreadCountChange) {
+        onUnreadCountChange(unreadCount);
+      }
+    } catch {
+      // background poll errors should not block current screen
+    }
+  }, [onUnreadCountChange]);
 
   const loadSection = useCallback(async () => {
     if (activeSection === 'map' || activeSection === 'attendance') {
@@ -63,7 +101,8 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
         const qs = new URLSearchParams();
         if (sosFilters.severity) qs.set('severity', sosFilters.severity);
         if (sosFilters.status) qs.set('status', sosFilters.status);
-        setSosData(await api.campAdminSosRequests(qs.toString() ? `?${qs.toString()}` : ''));
+        const res = await api.campAdminSosRequests(qs.toString() ? `?${qs.toString()}` : '');
+        setSosData(res);
       } else if (activeSection === 'activities') {
         const res = await api.campAdminActivities();
         setActivities(res.activities || []);
@@ -79,12 +118,154 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
     loadSection();
   }, [loadSection]);
 
-  if (activeSection === 'map') return <CampMapView onNavigateSection={setActiveSection} />;
+  useEffect(() => {
+    loadNotifications();
+    const timer = setInterval(() => {
+      loadNotifications();
+      if (activeSection === 'sos') {
+        fetchSosSilent();
+      }
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [loadNotifications, fetchSosSilent, activeSection]);
+
+  const handleMarkNotificationRead = async (notificationId) => {
+    try {
+      const res = await api.campAdminMarkNotificationRead(notificationId);
+      setNotificationsData((prev) => ({
+        unread_count: res.unread_count ?? Math.max(0, prev.unread_count - 1),
+        notifications: prev.notifications.map((n) =>
+          n.id === notificationId ? { ...n, is_unread: false, read_at: res.notification?.read_at || new Date().toISOString() } : n
+        ),
+      }));
+      if (onUnreadCountChange) {
+        onUnreadCountChange(res.unread_count ?? 0);
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to mark notification as read.');
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await api.campAdminMarkAllNotificationsRead();
+      setNotificationsData((prev) => ({
+        unread_count: 0,
+        notifications: prev.notifications.map((n) => ({ ...n, is_unread: false, read_at: n.read_at || new Date().toISOString() })),
+      }));
+      if (onUnreadCountChange) {
+        onUnreadCountChange(0);
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to mark notifications as read.');
+    }
+  };
+
+  const handleSosStatusUpdate = async (r, nextStatus) => {
+    const targetStatus = nextStatus || sosStatusEdits[r.id]?.status;
+    if (!targetStatus) return;
+    setError(null);
+    setSuccess(null);
+    setSosStatusEdits((prev) => ({ ...prev, [r.id]: { ...prev[r.id], saving: true } }));
+    try {
+      const res = await api.campAdminUpdateSosStatus(r.id, {
+        status: targetStatus,
+        note: sosStatusEdits[r.id]?.note || undefined,
+      });
+      setSuccess(res.message || `Updated ${r.tracking_code || r.request_number} to ${targetStatus}.`);
+      setSosStatusEdits((prev) => ({ ...prev, [r.id]: { status: '', note: '', saving: false } }));
+      await fetchSosSilent();
+      await loadNotifications();
+    } catch (err) {
+      setSosStatusEdits((prev) => ({ ...prev, [r.id]: { ...prev[r.id], saving: false } }));
+      setError(err.message || 'Unable to update SOS status.');
+    }
+  };
+
+  if (activeSection === 'map') {
+    return (
+      <CampMapView
+        onNavigateSection={setActiveSection}
+        focusedSosId={focusedSosId}
+      />
+    );
+  }
   if (activeSection === 'attendance') return <CampPinVerificationSection />;
+
+  const unreadNotifications = (notificationsData.notifications || []).filter((n) => n.is_unread);
 
   return (
     <div className="space-y-5">
       <AdminBanner error={error} success={success} onDismiss={() => { setError(null); setSuccess(null); }} />
+
+      {notificationsData.unread_count > 0 && (
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 space-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold text-rose-900">
+              <Bell className="w-4 h-4 text-rose-600 animate-pulse" />
+              <span>
+                {notificationsData.unread_count} New Emergency SOS Notification{notificationsData.unread_count > 1 ? 's' : ''} for Your Camp
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {activeSection !== 'sos' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('sos')}
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 cursor-pointer"
+                >
+                  Open SOS Monitoring
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleMarkAllRead}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-300 bg-white text-rose-800 font-semibold hover:bg-rose-100 cursor-pointer"
+              >
+                <Check className="w-3 h-3" /> Mark All Read
+              </button>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            {unreadNotifications.slice(0, 3).map((n) => (
+              <div key={n.id} className="bg-white rounded-xl border border-rose-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-[#172033]">{n.tracking_code}</span>
+                    <StatusBadge status={n.priority} />
+                    <span className="text-[#5B6475] font-medium">{n.emergency_type}</span>
+                    <span className="text-[#5B6475]">· {n.people_affected} affected</span>
+                  </div>
+                  <p className="text-[11px] text-[#5B6475]">
+                    {n.location_name || 'GPS Location'}
+                    {n.latitude !== null && n.longitude !== null ? ` (${Number(n.latitude).toFixed(4)}, ${Number(n.longitude).toFixed(4)})` : ''}
+                    {Array.isArray(n.required_resources) && n.required_resources.length > 0 ? ` · Needs: ${n.required_resources.join(', ')}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await handleMarkNotificationRead(n.id);
+                      setActiveSection('sos');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 cursor-pointer"
+                  >
+                    View SOS
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleMarkNotificationRead(n.id)}
+                    className="px-2 py-1 rounded-lg border border-[#D8DEE8] text-[#5B6475] hover:bg-slate-50 cursor-pointer"
+                  >
+                    Mark Read
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <AdminLoadingState />
@@ -113,7 +294,7 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                   { label: 'Assigned Volunteers', value: overview.metrics.assigned_volunteers_count, sub: `${overview.metrics.checked_in_volunteers_count} checked in now`, icon: UserCheck, nav: 'volunteers' },
                   { label: 'Active Camp Tasks', value: overview.metrics.active_camp_activities, sub: `${overview.metrics.pending_resource_requests} pending supply requests`, icon: Activity, nav: 'volunteers' },
                   { label: 'Low-Stock Alerts', value: overview.metrics.low_stock_alerts, sub: 'Camp supplies <= 50 units', icon: Package, nav: 'resources' },
-                  { label: 'Relevant Pending SOS', value: overview.metrics.relevant_pending_sos, sub: 'Near camp area (view-only)', icon: AlertTriangle, nav: 'sos' },
+                  { label: 'Assigned Camp Pending SOS', value: overview.metrics.relevant_pending_sos, sub: `${overview.metrics.unread_notifications_count || 0} unread alerts`, icon: AlertTriangle, nav: 'sos' },
                 ].map((c) => {
                   const Icon = c.icon;
                   return (
@@ -407,68 +588,194 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
             </div>
           )}
 
-          {/* 7. SOS MONITORING (VIEW ONLY) */}
+          {/* 7. SOS MONITORING & STATUS MANAGEMENT */}
           {activeSection === 'sos' && sosData && (
             <div className="space-y-4 text-xs">
-              <div className="bg-white rounded-2xl border border-[#D8DEE8] p-4 flex flex-wrap gap-3">
-                <select value={sosFilters.severity} onChange={(e) => setSosFilters({ ...sosFilters, severity: e.target.value })} className="h-9 px-3 rounded-xl border border-[#D8DEE8] bg-white">
-                  <option value="">All Relevant Severities</option>
-                  <option value="critical">Critical</option>
-                  <option value="high">High</option>
-                  <option value="medium">Medium</option>
-                  <option value="low">Low</option>
-                </select>
-                <select value={sosFilters.status} onChange={(e) => setSosFilters({ ...sosFilters, status: e.target.value })} className="h-9 px-3 rounded-xl border border-[#D8DEE8] bg-white">
-                  <option value="">All Statuses</option>
-                  <option value="pending">Pending</option>
-                  <option value="assigned">Assigned</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="completed">Completed</option>
-                </select>
+              <div className="bg-white rounded-2xl border border-[#D8DEE8] p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-3">
+                  <select value={sosFilters.severity} onChange={(e) => setSosFilters({ ...sosFilters, severity: e.target.value })} className="h-9 px-3 rounded-xl border border-[#D8DEE8] bg-white">
+                    <option value="">All Severities</option>
+                    <option value="critical">Critical</option>
+                    <option value="high">High</option>
+                    <option value="medium">Medium</option>
+                    <option value="low">Low</option>
+                  </select>
+                  <select value={sosFilters.status} onChange={(e) => setSosFilters({ ...sosFilters, status: e.target.value })} className="h-9 px-3 rounded-xl border border-[#D8DEE8] bg-white">
+                    <option value="">All Active Statuses</option>
+                    <option value="pending">Pending</option>
+                    <option value="processing">Processing</option>
+                    <option value="assigned">Assigned</option>
+                    <option value="accepted">Accepted</option>
+                    <option value="in_progress">In Progress</option>
+                    <option value="resolved">Resolved</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-[#5B6475]">Auto-refreshing every 10s</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      fetchSosSilent();
+                      loadNotifications();
+                    }}
+                    disabled={refreshingSos}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-[#D8DEE8] bg-white hover:bg-slate-50 font-semibold text-[#172033] disabled:opacity-60 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${refreshingSos ? 'animate-spin' : ''}`} />
+                    Refresh
+                  </button>
+                </div>
               </div>
 
               {sosData.sos_requests?.length === 0 ? (
-                <AdminEmptyState title="No relevant SOS requests in camp zone" />
+                <AdminEmptyState title="No SOS requests assigned to your camp" subtitle="New emergency requests routed to your camp will appear automatically." />
               ) : (
                 <div className="space-y-3">
-                  {sosData.sos_requests.map((r) => (
-                    <div key={r.id} className="bg-white rounded-2xl border border-[#D8DEE8] p-4 space-y-2">
-                      <div className="flex flex-wrap justify-between items-center gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-sm text-[#172033]">{r.request_number}</span>
-                          <StatusBadge status={r.priority} />
-                          <StatusBadge status={r.status} />
+                  {sosData.sos_requests.map((r) => {
+                    const nextOptions = Array.isArray(r.allowed_next_statuses) ? r.allowed_next_statuses : [];
+                    const selectedNext = sosStatusEdits[r.id]?.status || nextOptions[0] || '';
+                    const isSaving = !!sosStatusEdits[r.id]?.saving;
+
+                    return (
+                      <div key={r.id} className="bg-white rounded-2xl border border-[#D8DEE8] p-4 space-y-3">
+                        <div className="flex flex-wrap justify-between items-start gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-sm text-[#172033]">{r.tracking_code || r.request_number}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[#172033] font-semibold">
+                              {r.emergency_type || r.request_type || 'SOS'}
+                            </span>
+                            <StatusBadge status={r.priority} />
+                            <StatusBadge status={r.status} />
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-[#5B6475]">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="w-3.5 h-3.5" />
+                              {r.submitted_at ? new Date(r.submitted_at).toLocaleString() : (r.created_at ? new Date(r.created_at).toLocaleString() : '—')}
+                            </span>
+                            {r.latitude !== null && r.longitude !== null && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFocusedSosId(r.id);
+                                  setActiveSection('map');
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-semibold hover:bg-blue-100 cursor-pointer"
+                              >
+                                <MapPin className="w-3 h-3" /> View on Map
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <span className="text-[#5B6475]">{r.distance_km !== null ? `${r.distance_km} km from camp · ` : ''}{r.people_affected} affected</span>
+
+                        <p className="text-[#172033] font-medium">
+                          {r.description || r.request_type || 'Emergency SOS alert'}
+                        </p>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-[11px] text-[#5B6475]">
+                          <div>
+                            <strong className="text-[#172033] block">Location &amp; GPS</strong>
+                            <span>{r.location_name || 'GPS Distress'}</span>
+                            {r.latitude !== null && r.longitude !== null && (
+                              <span className="block font-mono text-[10px] text-[#172033]">
+                                {Number(r.latitude).toFixed(5)}, {Number(r.longitude).toFixed(5)}
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <strong className="text-[#172033] block">Associated Camp</strong>
+                            <span>{r.associated_camp?.shelter_name || sosData.camp?.shelter_name}</span>
+                            {r.distance_km !== null && <span className="block">{r.distance_km} km away</span>}
+                          </div>
+                          <div>
+                            <strong className="text-[#172033] block">Affected People</strong>
+                            <span className="font-semibold text-[#172033]">{r.people_affected} people</span>
+                          </div>
+                          <div>
+                            <strong className="text-[#172033] block">Required Resources</strong>
+                            {Array.isArray(r.required_resources) && r.required_resources.length > 0 ? (
+                              <div className="flex flex-wrap gap-1 mt-0.5">
+                                {r.required_resources.map((resName) => (
+                                  <span key={resName} className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold capitalize">
+                                    {resName}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span>None specified</span>
+                            )}
+                          </div>
+                        </div>
+
+                        {nextOptions.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
+                            <span className="font-semibold text-[#172033]">Update Status:</span>
+                            <select
+                              value={selectedNext}
+                              onChange={(e) =>
+                                setSosStatusEdits((prev) => ({
+                                  ...prev,
+                                  [r.id]: { ...prev[r.id], status: e.target.value },
+                                }))
+                              }
+                              className="h-8 px-2.5 rounded-lg border border-[#D8DEE8] bg-white"
+                            >
+                              {nextOptions.map((st) => (
+                                <option key={st} value={st}>
+                                  {st.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              value={sosStatusEdits[r.id]?.note || ''}
+                              onChange={(e) =>
+                                setSosStatusEdits((prev) => ({
+                                  ...prev,
+                                  [r.id]: { ...prev[r.id], status: selectedNext, note: e.target.value },
+                                }))
+                              }
+                              placeholder="Optional status note..."
+                              className="flex-1 min-w-[160px] h-8 px-3 rounded-lg border border-[#D8DEE8]"
+                            />
+                            <button
+                              type="button"
+                              disabled={isSaving || !selectedNext}
+                              onClick={() => handleSosStatusUpdate(r, selectedNext)}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                            >
+                              {isSaving ? 'Updating...' : 'Apply Status'}
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <input
+                            value={recForms[r.id] || ''}
+                            onChange={(e) => setRecForms({ ...recForms, [r.id]: e.target.value })}
+                            placeholder="Add camp assistance recommendation note for Main Admin..."
+                            className="flex-1 h-8 px-3 rounded-xl border border-[#D8DEE8]"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!recForms[r.id]?.trim()) return;
+                              setError(null); setSuccess(null);
+                              try {
+                                const res = await api.campAdminRecommendSos({ emergency_request_id: r.id, recommendation_note: recForms[r.id] });
+                                setSuccess(res.message);
+                                setRecForms({ ...recForms, [r.id]: '' });
+                              } catch (err) {
+                                setError(err.message);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700 cursor-pointer"
+                          >
+                            <Send className="w-3 h-3" /> Recommend Camp
+                          </button>
+                        </div>
                       </div>
-                      <p className="text-[#172033]">{r.location_name || 'GPS Distress'} — {r.description || r.request_type}</p>
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        <input
-                          value={recForms[r.id] || ''}
-                          onChange={(e) => setRecForms({ ...recForms, [r.id]: e.target.value })}
-                          placeholder="Add camp assistance recommendation note for Main Admin..."
-                          className="flex-1 h-8 px-3 rounded-xl border border-[#D8DEE8]"
-                        />
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!recForms[r.id]?.trim()) return;
-                            setError(null); setSuccess(null);
-                            try {
-                              const res = await api.campAdminRecommendSos({ emergency_request_id: r.id, recommendation_note: recForms[r.id] });
-                              setSuccess(res.message);
-                              setRecForms({ ...recForms, [r.id]: '' });
-                            } catch (err) {
-                              setError(err.message);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700 cursor-pointer"
-                        >
-                          <Send className="w-3 h-3" /> Recommend Camp
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

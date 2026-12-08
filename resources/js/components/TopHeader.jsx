@@ -43,7 +43,7 @@ export function TopHeader({
     attendance: 'PIN Verification & Attendance',
     resources: 'Camp Resources',
     requests: 'Resource Requests',
-    sos: 'SOS Monitoring (View Only)',
+    sos: 'SOS Monitoring',
     activities: 'Recent Activities',
   };
 

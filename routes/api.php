@@ -263,6 +263,10 @@ Route::prefix('camp-admin')->middleware(['auth:sanctum', 'camp_admin'])->group(f
     Route::post('/supply-requests', [\App\Http\Controllers\CampAdminController::class, 'storeSupplyRequest']);
 
     Route::get('/sos-requests', [\App\Http\Controllers\CampAdminController::class, 'sosMonitoring']);
+    Route::patch('/sos-requests/{id}/status', [\App\Http\Controllers\CampAdminController::class, 'updateSosStatus']);
+    Route::get('/notifications', [\App\Http\Controllers\CampAdminController::class, 'notifications']);
+    Route::post('/notifications/read-all', [\App\Http\Controllers\CampAdminController::class, 'markAllNotificationsRead']);
+    Route::post('/notifications/{notificationId}/read', [\App\Http\Controllers\CampAdminController::class, 'markNotificationRead']);
     Route::get('/map', [\App\Http\Controllers\CampAdminController::class, 'mapData']);
     Route::post('/recommendations', [\App\Http\Controllers\CampAdminController::class, 'recommendSos']);
     Route::get('/activities', [\App\Http\Controllers\CampAdminController::class, 'activities']);

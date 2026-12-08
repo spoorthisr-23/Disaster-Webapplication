@@ -11,20 +11,24 @@ function isValidCoord(lat, lng) {
   return lat !== null && lng !== null && Number.isFinite(a) && Number.isFinite(b) && a >= -90 && a <= 90 && b >= -180 && b <= 180;
 }
 
-function FitCampBounds({ points }) {
+function FitCampBounds({ points, focusedCoords }) {
   const map = useMap();
   useEffect(() => {
+    if (focusedCoords) {
+      map.setView(focusedCoords, 14, { animate: true });
+      return;
+    }
     if (!points || points.length === 0) return;
     if (points.length === 1) {
       map.setView(points[0], 12, { animate: true });
       return;
     }
     map.fitBounds(points, { padding: [36, 36], maxZoom: 13 });
-  }, [map, points]);
+  }, [map, points, focusedCoords]);
   return null;
 }
 
-export function CampMapView({ onNavigateSection }) {
+export function CampMapView({ onNavigateSection, focusedSosId = null }) {
   const [mapData, setMapData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -56,6 +60,14 @@ export function CampMapView({ onNavigateSection }) {
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    if (!focusedSosId || !mapData?.sos_requests?.length) return;
+    const match = mapData.sos_requests.find((s) => Number(s.id) === Number(focusedSosId));
+    if (match) {
+      setSelectedSos(match);
+    }
+  }, [focusedSosId, mapData]);
 
   const filteredSos = useMemo(() => {
     const items = mapData?.sos_requests || [];
@@ -167,7 +179,14 @@ export function CampMapView({ onNavigateSection }) {
               attribution="&copy; OpenStreetMap contributors"
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
-            <FitCampBounds points={points} />
+            <FitCampBounds
+              points={points}
+              focusedCoords={
+                selectedSos && isValidCoord(selectedSos.latitude, selectedSos.longitude)
+                  ? [Number(selectedSos.latitude), Number(selectedSos.longitude)]
+                  : null
+              }
+            />
 
             {layers.camp && camp && isValidCoord(camp.latitude, camp.longitude) && (
               <CircleMarker
@@ -224,13 +243,16 @@ export function CampMapView({ onNavigateSection }) {
                     }}
                   >
                     <Popup>
-                      <div className="text-xs space-y-1 max-w-[220px]">
+                      <div className="text-xs space-y-1 max-w-[240px]">
                         <p className="font-bold text-rose-700 flex items-center gap-1">
-                          <AlertTriangle className="w-3.5 h-3.5" /> {s.request_number}
+                          <AlertTriangle className="w-3.5 h-3.5" /> {s.tracking_code || s.request_number}
                         </p>
-                        <p><strong>Location:</strong> {s.location_name || `${s.latitude}, ${s.longitude}`}</p>
-                        <p><strong>Type:</strong> {s.disaster_type} · <strong>Severity:</strong> {s.priority}</p>
+                        <p><strong>Location:</strong> {s.location_name || 'GPS Distress'} ({Number(s.latitude).toFixed(4)}, {Number(s.longitude).toFixed(4)})</p>
+                        <p><strong>Type:</strong> {s.emergency_type || s.disaster_type} · <strong>Severity:</strong> {s.priority}</p>
                         <p><strong>Affected:</strong> {s.people_affected} · <strong>Status:</strong> {s.status}</p>
+                        {Array.isArray(s.required_resources) && s.required_resources.length > 0 && (
+                          <p><strong>Needs:</strong> {s.required_resources.join(', ')}</p>
+                        )}
                         {s.distance_km !== null && <p><strong>Distance:</strong> {s.distance_km} km from camp</p>}
                       </div>
                     </Popup>

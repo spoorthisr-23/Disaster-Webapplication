@@ -51,4 +51,13 @@ class Shelter extends Model
     {
         return $this->hasMany(VolunteerAssignment::class, 'shelter_id', 'shelter_id');
     }
+
+    /**
+     * Camp Admin users assigned to manage this relief camp.
+     */
+    public function campAdmins(): HasMany
+    {
+        return $this->hasMany(User::class, 'shelter_id', 'shelter_id')
+            ->whereIn('role', ['camp_head', 'camp_admin']);
+    }
 }

@@ -287,7 +287,7 @@ Android P2P messages (Bluetooth / Wi-Fi Direct / Google Nearby Connections) are 
 ```
 **Submit Response (`201 Created`, or `200 OK` on `client_message_id` retry):** Returns `tracking_code` (e.g. `DMS-SOS-2026-634872`), `status: "pending"`, `associated_camp` (`shelter_id`, `shelter_name`, `area`, `status`, `distance_km`), and `nearby_shelters`.
 
-**Track Request (`GET /api/v1/sos-requests/{trackingCode}` — `200 OK`):** Returns `tracking_code`, `emergency_type`, `priority`, `people_affected`, `required_resources`, `status`, `location_name`, `latitude`, `longitude`, `associated_camp`, `cancelled_at`, `cancellation_reason`, `responder_assigned`, `assigned_volunteer_code`, and `status_history` (without `requester_name` / `requester_phone`).
+**Track Request (`GET /api/v1/sos-requests/{trackingCode}` — `200 OK`):** Returns `tracking_code`, `emergency_type`, `priority`, `people_affected`, `required_resources`, `status`, `location_name`, `latitude`, `longitude`, `associated_camp`, `cancelled_at`, `cancellation_reason`, `responder_assigned`, `assigned_volunteer_code`, and `status_history` (without `requester_name` / `requester_phone`). *(When the assigned Camp Admin updates the SOS status from the Web Portal via Phase 3, the updated `status` and new `status_history` entry appear here immediately.)*
 
 **Cancel Request (`POST /api/v1/sos-requests/{trackingCode}/cancel` — `200 OK`):**
 ```json

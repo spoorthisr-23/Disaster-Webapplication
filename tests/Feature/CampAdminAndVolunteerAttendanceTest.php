@@ -236,7 +236,7 @@ class CampAdminAndVolunteerAttendanceTest extends TestCase
             'reason' => 'Water stock critically low.',
         ])->assertStatus(201)->assertJsonPath('supply_request.status', 'PENDING_REVIEW');
 
-        // SOS Monitoring & Map Privacy: nearby SOS visible, far-away SOS hidden
+        // SOS Monitoring & Map Privacy: assigned camp SOS visible, other camp SOS hidden
         $event = DisasterEvent::create([
             'title' => 'North Flood',
             'slug' => 'north-flood-2026',
@@ -249,6 +249,7 @@ class CampAdminAndVolunteerAttendanceTest extends TestCase
         $nearSos = EmergencyRequest::create([
             'request_number' => 'DMS-SOS-2026-00501',
             'disaster_event_id' => $event->id,
+            'shelter_id' => $s['campA']->shelter_id,
             'request_type' => 'SOS',
             'description' => 'Need shelter near North District',
             'location_name' => 'North District Main Road',
@@ -261,6 +262,7 @@ class CampAdminAndVolunteerAttendanceTest extends TestCase
         $farSos = EmergencyRequest::create([
             'request_number' => 'DMS-SOS-2026-00502',
             'disaster_event_id' => $event->id,
+            'shelter_id' => $s['campB']->shelter_id,
             'request_type' => 'SOS',
             'description' => 'Unrelated far south emergency',
             'location_name' => 'Far South Beach',

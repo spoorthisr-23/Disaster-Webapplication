@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\CampAdmin\UpdateCampSosStatusRequest;
 use App\Models\CampInventory;
 use App\Models\CampInventoryMovement;
 use App\Models\CampRecommendation;
@@ -15,6 +16,8 @@ use App\Models\Volunteer;
 use App\Models\VolunteerAttendance;
 use App\Models\VolunteerAssignment;
 use App\Models\VolunteerTask;
+use App\Services\CampAdminNotificationService;
+use App\Services\EmergencyAlertService;
 use App\Services\VolunteerVerificationService;
 use App\Support\GeoDistance;
 use Illuminate\Http\JsonResponse;
@@ -30,8 +33,10 @@ class CampAdminController extends Controller
     private const LOW_STOCK_THRESHOLD = 50;
     private const NEARBY_RADIUS_KM = 100.0;
 
-    public function __construct(private readonly VolunteerVerificationService $verificationService)
-    {
+    public function __construct(
+        private readonly VolunteerVerificationService $verificationService,
+        private readonly CampAdminNotificationService $notificationService,
+    ) {
     }
 
     /**
@@ -90,6 +95,7 @@ class CampAdminController extends Controller
                 'pending_resource_requests' => $pendingSupplyCount,
                 'low_stock_alerts' => $lowStockCount,
                 'relevant_pending_sos' => $pendingSosCount,
+                'unread_notifications_count' => $request->user()->unreadNotifications()->count(),
             ],
             'recent_activities' => array_slice($this->buildCampActivityFeed($camp), 0, 10),
         ]);
@@ -675,10 +681,10 @@ class CampAdminController extends Controller
     public function sosMonitoring(Request $request): JsonResponse
     {
         $camp = $this->resolveAssignedCamp($request);
-        $relevant = $this->fetchRelevantSosCollection($camp);
-
         $severity = strtolower((string) $request->query('severity', ''));
         $status = strtolower((string) $request->query('status', ''));
+
+        $relevant = $this->fetchRelevantSosCollection($camp, $status === 'cancelled');
 
         if ($severity !== '') {
             $relevant = $relevant->filter(fn ($r) => strtolower((string) $r['priority']) === $severity);
@@ -686,7 +692,7 @@ class CampAdminController extends Controller
         if ($status !== '') {
             $relevant = $relevant->filter(function ($r) use ($status) {
                 $st = strtolower((string) $r['status']);
-                if ($status === 'completed') {
+                if (in_array($status, ['resolved', 'completed'], true)) {
                     return in_array($st, ['resolved', 'fulfilled', 'completed'], true);
                 }
                 if ($status === 'pending') {
@@ -699,10 +705,115 @@ class CampAdminController extends Controller
         return response()->json([
             'camp' => $this->formatCamp($camp),
             'sos_requests' => $relevant->values(),
+            'unread_notifications_count' => $request->user()->unreadNotifications()->count(),
             'recommendations' => CampRecommendation::with('emergencyRequest')
                 ->where('shelter_id', $camp->shelter_id)
                 ->orderByDesc('id')
                 ->get(),
+        ]);
+    }
+
+    /**
+     * Update the status of an SOS request belonging strictly to the authenticated Camp Admin's camp.
+     */
+    public function updateSosStatus(
+        UpdateCampSosStatusRequest $request,
+        int $id,
+        EmergencyAlertService $alertService
+    ): JsonResponse {
+        $camp = $this->resolveAssignedCamp($request);
+        $sos = EmergencyRequest::with(['disasterEvent', 'shelter'])->find($id);
+
+        if (! $sos) {
+            return response()->json(['message' => 'SOS request not found.'], 404);
+        }
+
+        if ((int) $sos->shelter_id !== (int) $camp->shelter_id || in_array($sos->request_type, ['shelter_expansion', 'new_shelter_request'], true)) {
+            return response()->json([
+                'message' => 'This SOS request does not belong to your assigned relief camp.',
+            ], 403);
+        }
+
+        $validated = $request->validated();
+        $targetStatus = strtolower(trim((string) $validated['status']));
+        $note = isset($validated['note']) && trim((string) $validated['note']) !== ''
+            ? trim((string) $validated['note'])
+            : null;
+
+        try {
+            $updated = $targetStatus === 'cancelled'
+                ? $alertService->cancelAlert($sos, (int) $request->user()->id, $note ?? "Cancelled by Camp Admin ({$camp->shelter_name}).")
+                : $alertService->transitionStatus($sos, $targetStatus, (int) $request->user()->id, $note ?? "Status updated to {$targetStatus} by Camp Admin ({$camp->shelter_name}).");
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        $updated->load(['disasterEvent', 'shelter', 'statusHistories']);
+
+        return response()->json([
+            'message' => 'SOS request status updated.',
+            'sos_request' => $this->formatCampSos($updated, $camp),
+        ]);
+    }
+
+    /**
+     * Retrieve persistent emergency SOS notifications for the authenticated Camp Admin.
+     */
+    public function notifications(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+        $user = $request->user();
+        $unreadOnly = $request->boolean('unread_only');
+
+        $query = $unreadOnly ? $user->unreadNotifications() : $user->notifications();
+        $items = $query->limit(30)
+            ->get()
+            ->map(fn ($notification) => $this->notificationService->formatNotification($notification))
+            ->values();
+
+        return response()->json([
+            'camp' => $this->formatCamp($camp),
+            'unread_count' => $user->unreadNotifications()->count(),
+            'notifications' => $items,
+        ]);
+    }
+
+    /**
+     * Mark a single Camp Admin notification as read (enforcing ownership by authenticated user).
+     */
+    public function markNotificationRead(Request $request, string $notificationId): JsonResponse
+    {
+        $this->resolveAssignedCamp($request);
+        $user = $request->user();
+
+        $notification = $user->notifications()->where('id', $notificationId)->first();
+        if (! $notification) {
+            return response()->json(['message' => 'Notification not found.'], 404);
+        }
+
+        if ($notification->read_at === null) {
+            $notification->markAsRead();
+        }
+
+        return response()->json([
+            'message' => 'Notification marked as read.',
+            'notification' => $this->notificationService->formatNotification($notification->fresh()),
+            'unread_count' => $user->unreadNotifications()->count(),
+        ]);
+    }
+
+    /**
+     * Mark all unread notifications for the authenticated Camp Admin as read.
+     */
+    public function markAllNotificationsRead(Request $request): JsonResponse
+    {
+        $this->resolveAssignedCamp($request);
+        $user = $request->user();
+        $user->unreadNotifications()->update(['read_at' => now()]);
+
+        return response()->json([
+            'message' => 'All camp notifications marked as read.',
+            'unread_count' => 0,
         ]);
     }
 
@@ -841,60 +952,87 @@ class CampAdminController extends Controller
         return array_values(array_unique(array_merge($direct, $assigned)));
     }
 
-    private function fetchRelevantSosCollection(Shelter $camp)
+    private function fetchRelevantSosCollection(Shelter $camp, bool $includeCancelled = false)
     {
-        $area = strtolower(trim((string) $camp->area));
-        $campLat = $this->hasValidCoords($camp->latitude, $camp->longitude) ? (float) $camp->latitude : null;
-        $campLng = $campLat !== null ? (float) $camp->longitude : null;
-
-        return EmergencyRequest::with('disasterEvent')
+        return EmergencyRequest::with(['disasterEvent', 'shelter', 'statusHistories'])
+            ->where('shelter_id', (int) $camp->shelter_id)
             ->whereNotIn('request_type', ['shelter_expansion', 'new_shelter_request'])
             ->orderByDesc('id')
             ->get()
-            ->map(function ($r) use ($camp, $area, $campLat, $campLng) {
+            ->map(function ($r) use ($camp, $includeCancelled) {
                 if (stripos((string) $r->request_type, 'Shelter') !== false && (string) $r->status === 'pending_approval') {
                     return null;
                 }
-                $distanceKm = null;
-                if ($campLat !== null && $this->hasValidCoords($r->latitude, $r->longitude)) {
-                    $distanceKm = GeoDistance::haversineKm(
-                        $campLat,
-                        $campLng,
-                        (float) $r->latitude,
-                        (float) $r->longitude
-                    );
-                }
-
-                $matchesCamp = (int) $r->shelter_id === (int) $camp->shelter_id;
-                $matchesOrg = $camp->organization_id && (int) $r->organization_id === (int) $camp->organization_id;
-                $matchesArea = $area !== '' && str_contains(strtolower((string) $r->location_name), $area);
-                $isNearby = $distanceKm !== null && $distanceKm <= self::NEARBY_RADIUS_KM;
-
-                if (!$matchesCamp && !$matchesOrg && !$matchesArea && !$isNearby) {
+                if (! $includeCancelled && strtolower((string) $r->status) === 'cancelled') {
                     return null;
                 }
 
-                return [
-                    'id' => $r->id,
-                    'request_number' => $r->request_number,
-                    'requester_name' => $r->requester_name,
-                    'requester_phone' => $matchesCamp ? $r->requester_phone : null,
-                    'disaster_type' => $r->disasterEvent?->type ?? $r->request_type,
-                    'request_type' => $r->request_type,
-                    'description' => $r->description,
-                    'location_name' => $r->location_name,
-                    'latitude' => $r->latitude !== null ? (float) $r->latitude : null,
-                    'longitude' => $r->longitude !== null ? (float) $r->longitude : null,
-                    'distance_km' => $distanceKm,
-                    'priority' => $r->priority,
-                    'people_affected' => (int) ($r->people_affected ?? 1),
-                    'status' => $r->status,
-                    'shelter_id' => $r->shelter_id,
-                    'created_at' => $r->created_at?->toIso8601String(),
-                ];
+                return $this->formatCampSos($r, $camp);
             })
             ->filter()
             ->values();
+    }
+
+    private function formatCampSos(EmergencyRequest $r, Shelter $camp): array
+    {
+        $campLat = $this->hasValidCoords($camp->latitude, $camp->longitude) ? (float) $camp->latitude : null;
+        $campLng = $campLat !== null ? (float) $camp->longitude : null;
+        $distanceKm = $r->camp_distance_km !== null ? (float) $r->camp_distance_km : null;
+
+        if ($distanceKm === null && $campLat !== null && $this->hasValidCoords($r->latitude, $r->longitude)) {
+            $distanceKm = GeoDistance::haversineKm(
+                $campLat,
+                $campLng,
+                (float) $r->latitude,
+                (float) $r->longitude
+            );
+        }
+
+        $normalizedStatus = strtolower((string) $r->status);
+
+        return [
+            'id' => $r->id,
+            'tracking_code' => $r->request_number,
+            'request_number' => $r->request_number,
+            'requester_name' => $r->requester_name,
+            'requester_phone' => $r->requester_phone,
+            'emergency_type' => $r->emergency_type ?? $r->request_type ?? 'SOS',
+            'disaster_type' => $r->disasterEvent?->type ?? $r->emergency_type ?? $r->request_type,
+            'request_type' => $r->request_type,
+            'description' => $r->description,
+            'latitude' => $r->latitude !== null ? (float) $r->latitude : null,
+            'longitude' => $r->longitude !== null ? (float) $r->longitude : null,
+            'location_name' => $r->location_name,
+            'required_resources' => $r->required_resources ?? [],
+            'associated_camp' => [
+                'shelter_id' => $camp->shelter_id,
+                'shelter_name' => $camp->shelter_name,
+                'area' => $camp->area,
+                'status' => $camp->status,
+                'distance_km' => $distanceKm,
+            ],
+            'distance_km' => $distanceKm,
+            'priority' => $r->priority,
+            'severity' => $r->priority,
+            'people_affected' => (int) ($r->people_affected ?? 1),
+            'status' => $r->status,
+            'allowed_next_statuses' => EmergencyAlertService::ALLOWED_TRANSITIONS[$normalizedStatus] ?? [],
+            'source' => $r->source ?? 'web',
+            'shelter_id' => $r->shelter_id,
+            'submitted_at' => ($r->received_at ?? $r->created_at)?->toIso8601String(),
+            'created_at' => $r->created_at?->toIso8601String(),
+            'updated_at' => $r->updated_at?->toIso8601String(),
+            'cancelled_at' => $r->cancelled_at?->toIso8601String(),
+            'cancellation_reason' => $r->cancellation_reason,
+            'status_histories' => $r->relationLoaded('statusHistories')
+                ? $r->statusHistories->map(fn ($h) => [
+                    'from_status' => $h->from_status,
+                    'to_status' => $h->to_status,
+                    'note' => $h->note,
+                    'changed_at' => $h->changed_at?->toIso8601String(),
+                ])->values()->all()
+                : [],
+        ];
     }
 
     private function buildCampActivityFeed(Shelter $camp): array
