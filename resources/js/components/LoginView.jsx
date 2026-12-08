@@ -52,13 +52,11 @@ export function LoginView({ onLoginSuccess, onCancel }) {
 
       setSuccessMsg(`Welcome back, ${data.user.name}! Redirecting to Command Portal...`);
 
-      setTimeout(() => {
-        if (onLoginSuccess) {
-          onLoginSuccess(data.user);
-        } else {
-          window.location.href = '/';
-        }
-      }, 700);
+      if (onLoginSuccess) {
+        onLoginSuccess(data.user);
+      } else {
+        window.location.href = '/';
+      }
 
     } catch (err) {
       setError(err.message || 'Login failed. Please verify your credentials.');

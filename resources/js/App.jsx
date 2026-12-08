@@ -107,25 +107,25 @@ export function App() {
     setActiveTab(resolveDefaultTabForUser(loggedInUser));
   };
 
-  const handleLogout = async () => {
-    try {
-      const token = localStorage.getItem('auth_token');
-      if (token) {
-        await fetch('/api/logout', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-            'Authorization': `Bearer ${token}`,
-          },
-        }).catch(() => {});
-      }
-    } finally {
-      localStorage.removeItem('auth_token');
-      localStorage.removeItem('auth_user');
-      setUser(null);
-      setIsAuthView(true);
-      window.history.pushState({}, '', '/login');
+  const handleLogout = () => {
+    const token = localStorage.getItem('auth_token');
+    localStorage.removeItem('auth_token');
+    localStorage.removeItem('auth_user');
+    setCampUnreadCount(0);
+    setUser(null);
+    setIsAuthView(true);
+    window.history.pushState({}, '', '/login');
+
+    if (token) {
+      void fetch('/api/logout', {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      }).catch(() => {});
     }
   };
 
