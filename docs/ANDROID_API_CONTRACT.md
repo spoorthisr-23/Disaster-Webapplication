@@ -56,6 +56,12 @@
 | `PATCH` | `/api/volunteer/location` | `Bearer` (`volunteer`) | Standard | `64 KB` | Share or clear voluntary GPS coordinates |
 | `GET` | `/api/volunteer/assignments` | `Bearer` (`volunteer`) | Standard | — | List volunteer assignments (`?status=&assignment_type=`) |
 | `GET` | `/api/volunteer/camps` | `Bearer` (`volunteer`) | Standard | — | List active assigned relief camps |
+| `GET` | `/api/volunteer/dashboard` | `Bearer` (`volunteer`) | Standard | — | Dashboard summary, PIN status, attendance, tasks |
+| `GET` | `/api/volunteer/pin` | `Bearer` (`volunteer`) | Standard | — | Get active 6-digit PIN status & expiry metadata |
+| `POST` | `/api/volunteer/pin/regenerate` | `Bearer` (`volunteer`) | Standard | — | Issue new single-use 15-min 6-digit PIN |
+| `GET` | `/api/volunteer/attendance` | `Bearer` (`volunteer`) | Standard | — | Volunteer's active check-in & attendance history |
+| `POST` | `/api/volunteer/attendance/start-duty` | `Bearer` (`volunteer`) | Standard | — | Start duty on active camp check-in |
+| `POST` | `/api/volunteer/attendance/check-out` | `Bearer` (`volunteer`) | Standard | — | End duty shift and calculate duration |
 | `POST` | `/api/volunteer/reports` | `Bearer` (`volunteer`) | Standard | `64 KB` | Submit field/activity completion report |
 
 ### C. Assignment Workflow (`/api/assignments/*`)
@@ -260,6 +266,37 @@ Android P2P messages (Bluetooth / Wi-Fi Direct / Google Nearby Connections) are 
   "errors": null
 }
 ```
+
+### 4.2a Phase 2 GPS SOS Submit, Track & Cancel (`/api/v1/sos-requests*`)
+**Submit Request (`POST /api/v1/sos-requests` — No Login Required):**
+*(Requires `latitude` and `longitude`. `client_message_id` is optional; server generates `sos-<uuid>` if omitted. Starts at `status: "pending"`.)*
+```json
+{
+  "client_message_id": "sos-test-001",
+  "alert_type": "SOS",
+  "emergency_type": "Medical",
+  "message": "Need urgent medical assistance",
+  "latitude": 12.9715987,
+  "longitude": 77.5945627,
+  "location_name": "Bengaluru",
+  "priority": "critical",
+  "people_affected": 2,
+  "required_resources": ["medical", "water"],
+  "captured_at": "2026-12-08T04:30:00Z"
+}
+```
+**Submit Response (`201 Created`, or `200 OK` on `client_message_id` retry):** Returns `tracking_code` (e.g. `DMS-SOS-2026-634872`), `status: "pending"`, `associated_camp` (`shelter_id`, `shelter_name`, `area`, `status`, `distance_km`), and `nearby_shelters`.
+
+**Track Request (`GET /api/v1/sos-requests/{trackingCode}` — `200 OK`):** Returns `tracking_code`, `emergency_type`, `priority`, `people_affected`, `required_resources`, `status`, `location_name`, `latitude`, `longitude`, `associated_camp`, `cancelled_at`, `cancellation_reason`, `responder_assigned`, `assigned_volunteer_code`, and `status_history` (without `requester_name` / `requester_phone`).
+
+**Cancel Request (`POST /api/v1/sos-requests/{trackingCode}/cancel` — `200 OK`):**
+```json
+{
+  "client_message_id": "sos-test-001",
+  "reason": "Rescued by local responders"
+}
+```
+*(Requires matching `client_message_id` proof — `403` on mismatch, `422` if already `resolved`/`rejected`/`cancelled`.)*
 
 ### 4.3 Volunteer Register (`POST /api/volunteer/register`)
 **Request JSON:**

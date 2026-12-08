@@ -64,7 +64,7 @@
 
 1. **Concrete Request & Response Types:**
    - Ensure every `POST`/`PUT`/`PATCH` endpoint uses a `FormRequest` (`app/Http/Requests/*`) or explicit inline `$request->validate(...)` so Scramble generates typed `*Request` schemas.
-   - Replace complex inline `response()->json([...])` structures with `JsonResource` / `ResourceCollection` classes (or explicit `@response` / `@return` PHPDoc annotations recognized by Scramble `^0.13.55`) for key entities (`UserResource`, `OrganizationResource`, `ShelterResource`, `DisasterEventResource`, `EmergencyAlertResource`, `VolunteerResource`, `AssignmentResource`, `CampAttendanceResource`, `CampQrSessionResource`, `ApiErrorResource`).
+   - Replace complex inline `response()->json([...])` structures with `JsonResource` / `ResourceCollection` classes (or explicit `@response` / `@return` PHPDoc annotations recognized by Scramble `^0.13.55`) for key entities (`UserResource`, `OrganizationResource`, `ShelterResource`, `DisasterEventResource`, `EmergencyAlertResource`, `VolunteerResource`, `AssignmentResource`, `CampAttendanceResource`, `ApiErrorResource`).
    - Standardize OpenAPI tags per domain (`Auth`, `Admin`, `CampAdmin`, `Organization`, `Volunteer`, `Assignments`, `EmergencyAlerts`, `OfflineSync`, `DisasterEvents`, `Shelters`) so OpenAPI Generator splits generated Retrofit interfaces cleanly (`AdminApi.kt`, `CampAdminApi.kt`, `VolunteerApi.kt`, etc.) instead of one giant interface.
 2. **Security & Server Configuration ([`config/scramble.php`](config/scramble.php)):**
    - Keep `openapi_version` at `OpenApiVersion::V3_1`, `MiddlewareAuthSecurityStrategy` (`http` `bearer` `Sanctum`), and explicit `servers`:
@@ -122,7 +122,7 @@
 - [ ] **Laravel Tests:** `php artisan test` passes 100%, including `OpenApiAndUnifiedRoutesTest` asserting OpenAPI `3.1` spec validity, Bearer security schemes, and presence of all portal/mobile paths.
 - [ ] **Spec Export & Validation:** `php artisan scramble:export` runs cleanly with zero warnings, and `openapi-generator-cli validate` passes on the exported `api.json`.
 - [ ] **Android Codegen & Smoke Test:** `./gradlew openApiGenerate compileDebugKotlin` succeeds cleanly in the Android repo, and Retrofit integration smoke tests verify:
-  1. Anonymous SOS (`POST /api/emergency-alerts`) + tracking (`GET /api/emergency-alerts/track/{code}`)
+  1. Anonymous SOS (`POST /api/v1/sos-requests`, `GET /api/v1/sos-requests/{trackingCode}`, `POST .../cancel`, `POST /api/emergency-alerts`, `GET /api/emergency-alerts/track/{code}`)
   2. Offline batch sync deduplication (`POST /api/offline-alerts/sync`)
-  3. Volunteer login (`POST /api/volunteer/login`), assignment accept/status, and 60s Dynamic Camp QR check-in → start-duty → check-out
+  3. Volunteer login (`POST /api/volunteer/login`), assignment accept/status, and 6-digit PIN verification → check-in → start-duty → check-out
   4. Admin & Camp Admin endpoints generated in the same client package (`AdminApi`, `CampAdminApi`) work with role-scoped Bearer tokens.

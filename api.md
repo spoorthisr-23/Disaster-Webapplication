@@ -60,10 +60,10 @@
 ### 3.2 Role Access Matrix
 | Role | Permitted Scope | Forbidden Scope |
 |---|---|---|
-| **Public / Citizen (No Token)** | `POST /api/emergency-alerts`, `GET /api/emergency-alerts/track/{trackingCode}`, `POST /api/offline-alerts/sync`, `GET /api/v1/disaster-events*`, `GET /api/v1/shelters*`, citizen web `/api/emergency-requests*` | Authenticated `/api/v1/*` mutations, volunteer tasks, admin/camp portals |
-| **Volunteer (`volunteer`)** | Own profile, availability, voluntary GPS, own assignments (`accept`, `reject`, `status`), assigned camps, field reports, Camp QR preview/check-in, duty start/checkout, status updates on **assigned** alerts only | Creating disasters/shelters/assignments (`403`), modifying another volunteer's tasks (`403`), `/api/admin/*`, `/api/camp-admin/*` |
+| **Public / Citizen (No Token)** | `POST /api/v1/sos-requests`, `GET /api/v1/sos-requests/{trackingCode}`, `POST /api/v1/sos-requests/{trackingCode}/cancel`, `POST /api/emergency-alerts`, `GET /api/emergency-alerts/track/{trackingCode}`, `POST /api/offline-alerts/sync`, `GET /api/v1/disaster-events*`, `GET /api/v1/shelters*`, citizen web `/api/emergency-requests*` | Authenticated `/api/v1/*` mutations, volunteer tasks, admin/camp portals |
+| **Volunteer (`volunteer`)** | Own profile, availability, voluntary GPS, own assignments (`accept`, `reject`, `status`), assigned camps, field reports, 6-digit PIN status/regeneration, attendance start-duty/check-out, status updates on **assigned** alerts only | Creating disasters/shelters/assignments (`403`), modifying another volunteer's tasks (`403`), `/api/admin/*`, `/api/camp-admin/*` |
 | **Organization (`organization`)** | Scoped `/api/organization/*` dashboard, inventory, volunteer dispatch, shelter occupancy, `/api/assignments`, `/api/v1/disaster-events`, `/api/v1/shelters`, `/api/v1/emergency-alerts` | Cross-organization data (`403`/`404`), `/api/admin/*` |
-| **Camp Admin (`camp_admin` / `camp_head`)** | Scoped strictly to assigned `shelter_id` under `/api/camp-admin/*` (overview, occupancy, capacity requests, volunteer tasks, 60s Camp QR generation, PIN/QR verification, attendance duty control, supplies, map) | Other camps' data (`403`), `/api/admin/*` |
+| **Camp Admin (`camp_admin` / `camp_head`)** | Scoped strictly to assigned `shelter_id` under `/api/camp-admin/*` (overview, occupancy, capacity requests, volunteer tasks, 6-digit PIN verification, attendance duty control, supplies, map, view-only nearby SOS monitoring) | Other camps' data (`403`), `/api/admin/*` |
 | **System Admin (`admin`)** | Full `/api/admin/*` system-wide management, all `/api/v1/*` management routes, organization switching via `?organization_id=` | — |
 
 ---
@@ -93,9 +93,9 @@ Web SPA endpoints (`/api/login`, `/api/me`, `/api/organization/*`, `/api/shelter
 | `401 Unauthorized` | Authentication failed | Missing, invalid, or revoked Bearer token |
 | `403 Forbidden` | Insufficient permissions | Role mismatch, deactivated user (`is_active = false`), or cross-camp/volunteer access |
 | `404 Not Found` | Resource missing | Unknown tracking code, missing ID, or unknown route |
-| `409 Conflict` | State conflict | Busy volunteer/SOS double assignment, duplicate pending phone SOS, or already-used Camp QR |
+| `409 Conflict` | State conflict | Busy volunteer/SOS double assignment or duplicate active camp check-in |
 | `413 Payload Too Large` | Body limit exceeded | Request body > `64 KB` (or > `512 KB` on offline sync) |
-| `422 Unprocessable Entity` | Validation/domain rule error | Invalid field, occupancy > capacity, expired/revoked Camp QR, invalid status transition |
+| `422 Unprocessable Entity` | Validation/domain rule error | Invalid field, occupancy > capacity, expired/invalid PIN, invalid status transition |
 | `429 Too Many Requests` | Rate limit or flood guard | Throttle limit exceeded or identical SOS flood within 10 seconds |
 
 ---
@@ -104,14 +104,12 @@ Web SPA endpoints (`/api/login`, `/api/me`, `/api/organization/*`, `/api/shelter
 
 | Limiter Name | Limit | Keyed By | Applied Routes |
 |---|---|---|---|
-| `public-sos` | `10/min` and `60/hr` | Client IP | `POST /api/emergency-alerts` (+ 10s duplicate fingerprint cache lock) |
+| `public-sos` | `10/min` and `60/hr` | Client IP | `POST /api/emergency-alerts`, `POST /api/v1/sos-requests`, `POST /api/v1/sos-requests/{trackingCode}/cancel` (+ 10s duplicate fingerprint cache lock) |
 | `offline-sync` | `20/min` | Client IP | `POST /api/offline-alerts/sync` |
-| `public-read` | `60/min` | Client IP | `GET /api/emergency-alerts/track/{trackingCode}`, `GET /api/v1/disaster-events*`, `GET /api/v1/shelters*` |
+| `public-read` | `60/min` | Client IP | `GET /api/v1/sos-requests/{trackingCode}`, `GET /api/emergency-alerts/track/{trackingCode}`, `GET /api/v1/disaster-events*`, `GET /api/v1/shelters*` |
 | `volunteer-auth` | `5/min` | IP + identifier | `POST /api/volunteer/register`, `login`, `reset-password` |
 | `volunteer-password-reset` | `3/10min` | IP + identifier | `POST /api/volunteer/forgot-password` |
 | `camp-verify` | `15/min` | User ID or IP | `POST /api/camp-admin/verify` |
-| `camp-qr-generate` | `20/min` | User ID or IP | `POST /api/camp-admin/qr/generate` |
-| `volunteer-camp-qr` | `15/min` | Volunteer/User ID or IP | `POST /api/volunteer/camp-qr/preview`, `POST /api/volunteer/camp-qr/check-in` |
 
 ---
 
@@ -121,26 +119,26 @@ Web SPA endpoints (`/api/login`, `/api/me`, `/api/organization/*`, `/api/shelter
    - `client_message_id` must match `^[A-Za-z0-9._:-]+$` (max 100 chars).
    - Retrying the same `client_message_id` returns the existing `tracking_code` (`200 OK` on `/api/emergency-alerts`, `sync_status: "duplicate"` on `/api/offline-alerts/sync`) without creating duplicate database rows.
 2. **Mass Assignment Protection:**
-   - Client-supplied `status`, `tracking_code`, `received_at`, `synced_at`, or `assigned_volunteer_id` on public SOS endpoints are ignored; new public alerts always start at `status = "submitted"`.
+   - Client-supplied `status`, `tracking_code`, `received_at`, `synced_at`, or `assigned_volunteer_id` on public SOS endpoints are ignored (`POST /api/v1/sos-requests` starts at `status = "pending"`; legacy `POST /api/emergency-alerts` starts at `status = "submitted"`).
 3. **Emergency Alert Lifecycle:**
-   - Allowed flow: `submitted` → `pending` → `assigned` → `accepted` → `in_progress` → `resolved`.
+   - Allowed flow: (`submitted` →) `pending` → `processing` → `assigned` → `accepted` → `in_progress` → `resolved` (and active alerts may transition to `cancelled` or `rejected` per `EmergencyAlertService::ALLOWED_TRANSITIONS`).
 4. **Shelter Capacity Guard:**
    - `current_occupancy` can never exceed `capacity` (`422` otherwise).
    - Updating occupancy to `capacity` automatically sets `status = "FULL"`; lowering below `capacity` re-opens `"FULL"` shelters to `"OPEN"`.
-5. **Dynamic 60-Second Camp QR & Volunteer Attendance:**
-   - Camp Admins generate rotating 60-second `CQR-...` tokens stored as SHA-256 hashes in `camp_qr_sessions`.
-   - Volunteers must be assigned/authorized for that shelter (`403` if not), can redeem a given QR session only once (`409`), and follow `checked_in` → `on_duty` (`start-duty`) → `checked_out` (`check-out`).
+5. **Volunteer 6-Digit PIN Verification & Attendance:**
+   - Volunteers generate single-use 15-minute expiring 6-digit PINs (stored hashed as `pin_hash` on `volunteers`), verified by Camp Admins at `/api/camp-admin/verify`.
+   - Volunteers must be assigned/authorized for that shelter (`403` if not) and follow `checked_in` → `on_duty` (`start-duty`) → `checked_out` (`check-out`).
 6. **Transaction & Row Locking:**
-   - Inventory deductions, shelter occupancy reservations, and QR check-ins execute inside `DB::transaction()` with row-level locks (`lockForUpdate()`).
+   - Inventory deductions, shelter occupancy reservations, and SOS ingest transactions execute inside `DB::transaction()`.
 
 ---
 
 ## 7. Core Endpoint Summary
 
-- **Public Citizen & Offline Sync:** `POST /api/emergency-alerts`, `GET /api/emergency-alerts/track/{trackingCode}`, `POST /api/offline-alerts/sync`
+- **Public Citizen & Offline Sync:** `POST /api/v1/sos-requests`, `GET /api/v1/sos-requests/{trackingCode}`, `POST /api/v1/sos-requests/{trackingCode}/cancel`, `POST /api/emergency-alerts`, `GET /api/emergency-alerts/track/{trackingCode}`, `POST /api/offline-alerts/sync`
 - **Public Reads (`/api/v1/*`):** `GET /api/v1/disaster-events`, `GET /api/v1/disaster-events/{id}`, `GET /api/v1/shelters`, `GET /api/v1/shelters/nearby?lat=&lng=&radius_km=`, `GET /api/v1/shelters/{id}`
 - **Protected v1 Operations (`auth:sanctum`):** `GET /api/v1/emergency-alerts`, `GET /api/v1/emergency-alerts/{id}`, `PATCH /api/v1/emergency-alerts/{id}/status`, `POST|PATCH /api/v1/disaster-events*`, `POST /api/v1/shelters`, `PATCH /api/v1/shelters/{id}/occupancy`
-- **Mobile Volunteer (`/api/volunteer/*` & `/api/assignments/*`):** `register`, `login`, `forgot-password`, `reset-password`, `logout`, `profile`, `availability`, `location`, `assignments`, `camps`, `reports`, `dashboard`, `qr-pin`, `pin/regenerate`, `attendance*`, `camp-qr/preview`, `camp-qr/check-in`, `assignments/*`
+- **Mobile Volunteer (`/api/volunteer/*` & `/api/assignments/*`):** `register`, `login`, `forgot-password`, `reset-password`, `logout`, `profile`, `availability`, `location`, `assignments`, `camps`, `reports`, `dashboard`, `pin`, `pin/regenerate`, `attendance*`, `assignments/*`
 - **Web Portals:** `/api/login`, `/api/me`, `/api/logout`, `/api/organization/*`, `/api/admin/*`, `/api/camp-admin/*`
 
 For full request/response schemas and live try-it-out testing, open **`/docs/api`** or fetch **`/docs/api.json`**. See also [`docs/ANDROID_API_CONTRACT.md`](docs/ANDROID_API_CONTRACT.md) for detailed Android DTO examples.
