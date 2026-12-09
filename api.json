@@ -1718,6 +1718,9 @@
                                                         "null"
                                                     ]
                                                 },
+                                                "routing_provider": {
+                                                    "type": "string"
+                                                },
                                                 "total_candidates_checked": {
                                                     "type": "integer"
                                                 },
@@ -1733,6 +1736,12 @@
                                                 "excluded_outside_radius": {
                                                     "type": "integer"
                                                 },
+                                                "routable_count": {
+                                                    "type": "integer"
+                                                },
+                                                "route_unavailable_count": {
+                                                    "type": "integer"
+                                                },
                                                 "returned_count": {
                                                     "type": "integer"
                                                 }
@@ -1742,11 +1751,14 @@
                                                 "freshness_minutes",
                                                 "cutoff_at",
                                                 "skill_filter",
+                                                "routing_provider",
                                                 "total_candidates_checked",
                                                 "excluded_unavailable",
                                                 "excluded_missing_coordinates",
                                                 "excluded_outdated_without_camp",
                                                 "excluded_outside_radius",
+                                                "routable_count",
+                                                "route_unavailable_count",
                                                 "returned_count"
                                             ]
                                         },
@@ -3356,7 +3368,6 @@
                                                 "/admin",
                                                 "/organization",
                                                 "/camp-admin",
-                                                "/volunteer",
                                                 "/"
                                             ]
                                         },
@@ -3394,10 +3405,7 @@
                                                     ]
                                                 },
                                                 "volunteer_code": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                    "type": "null"
                                                 },
                                                 "organization": {
                                                     "anyOf": [
@@ -3420,14 +3428,7 @@
                                                     ]
                                                 },
                                                 "volunteer": {
-                                                    "anyOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/Volunteer"
-                                                        },
-                                                        {
-                                                            "type": "null"
-                                                        }
-                                                    ]
+                                                    "type": "null"
                                                 }
                                             },
                                             "required": [
@@ -3460,15 +3461,31 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "message": {
-                                            "type": "string",
-                                            "const": "This account has been deactivated. Contact an administrator."
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Volunteer accounts are mobile-only. Please sign in using the Disaster Relief Android app."
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "This account has been deactivated. Contact an administrator."
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
                                         }
-                                    },
-                                    "required": [
-                                        "message"
                                     ]
                                 }
                             }
@@ -3521,7 +3538,6 @@
                                                 "/admin",
                                                 "/organization",
                                                 "/camp-admin",
-                                                "/volunteer",
                                                 "/"
                                             ]
                                         },
@@ -7529,6 +7545,9 @@
                                                         "null"
                                                     ]
                                                 },
+                                                "routing_provider": {
+                                                    "type": "string"
+                                                },
                                                 "total_candidates_checked": {
                                                     "type": "integer"
                                                 },
@@ -7544,6 +7563,12 @@
                                                 "excluded_outside_radius": {
                                                     "type": "integer"
                                                 },
+                                                "routable_count": {
+                                                    "type": "integer"
+                                                },
+                                                "route_unavailable_count": {
+                                                    "type": "integer"
+                                                },
                                                 "returned_count": {
                                                     "type": "integer"
                                                 }
@@ -7553,11 +7578,14 @@
                                                 "freshness_minutes",
                                                 "cutoff_at",
                                                 "skill_filter",
+                                                "routing_provider",
                                                 "total_candidates_checked",
                                                 "excluded_unavailable",
                                                 "excluded_missing_coordinates",
                                                 "excluded_outdated_without_camp",
                                                 "excluded_outside_radius",
+                                                "routable_count",
+                                                "route_unavailable_count",
                                                 "returned_count"
                                             ]
                                         },
@@ -22547,6 +22575,9 @@
                                                                 "null"
                                                             ]
                                                         },
+                                                        "routing_provider": {
+                                                            "type": "string"
+                                                        },
                                                         "total_candidates_checked": {
                                                             "type": "integer"
                                                         },
@@ -22562,6 +22593,12 @@
                                                         "excluded_outside_radius": {
                                                             "type": "integer"
                                                         },
+                                                        "routable_count": {
+                                                            "type": "integer"
+                                                        },
+                                                        "route_unavailable_count": {
+                                                            "type": "integer"
+                                                        },
                                                         "returned_count": {
                                                             "type": "integer"
                                                         }
@@ -22571,11 +22608,14 @@
                                                         "freshness_minutes",
                                                         "cutoff_at",
                                                         "skill_filter",
+                                                        "routing_provider",
                                                         "total_candidates_checked",
                                                         "excluded_unavailable",
                                                         "excluded_missing_coordinates",
                                                         "excluded_outdated_without_camp",
                                                         "excluded_outside_radius",
+                                                        "routable_count",
+                                                        "route_unavailable_count",
                                                         "returned_count"
                                                     ]
                                                 },
@@ -22912,6 +22952,9 @@
                                                                 "null"
                                                             ]
                                                         },
+                                                        "routing_provider": {
+                                                            "type": "string"
+                                                        },
                                                         "total_candidates_checked": {
                                                             "type": "integer"
                                                         },
@@ -22927,6 +22970,12 @@
                                                         "excluded_outside_radius": {
                                                             "type": "integer"
                                                         },
+                                                        "routable_count": {
+                                                            "type": "integer"
+                                                        },
+                                                        "route_unavailable_count": {
+                                                            "type": "integer"
+                                                        },
                                                         "returned_count": {
                                                             "type": "integer"
                                                         }
@@ -22936,11 +22985,14 @@
                                                         "freshness_minutes",
                                                         "cutoff_at",
                                                         "skill_filter",
+                                                        "routing_provider",
                                                         "total_candidates_checked",
                                                         "excluded_unavailable",
                                                         "excluded_missing_coordinates",
                                                         "excluded_outdated_without_camp",
                                                         "excluded_outside_radius",
+                                                        "routable_count",
+                                                        "route_unavailable_count",
                                                         "returned_count"
                                                     ]
                                                 },

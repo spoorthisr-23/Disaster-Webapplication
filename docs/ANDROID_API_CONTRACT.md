@@ -80,8 +80,8 @@
 | Method | Endpoint URL | Auth | Rate Limit | Body Limit | Controller Action |
 |---|---|---|---|---|---|
 | `GET` | `/api/v1/emergency-alerts` | `Bearer` | Standard | — | List emergency requests/alerts (`?status=&source=&alert_type=`) |
-| `GET` | `/api/v1/emergency-alerts/{id}/nearby-volunteers` | `Bearer` (`admin`/`org`/`camp_admin`) | Standard | — | Phase 4 nearby eligible volunteers (live GPS with camp fallback & distance ranking) |
-| `GET` | `/api/v1/volunteers/nearby` | `Bearer` (`admin`/`org`/`camp_admin`) | Standard | — | Phase 4 nearby volunteers by `emergency_request_id` or `lat`/`lng` |
+| `GET` | `/api/v1/emergency-alerts/{id}/nearby-volunteers` | `Bearer` (`admin`/`org`/`camp_admin`) | Standard | — | Phase 4 & 5 nearby eligible volunteers (OSRM road travel time, road distance, skill match, live GPS / camp fallback) |
+| `GET` | `/api/v1/volunteers/nearby` | `Bearer` (`admin`/`org`/`camp_admin`) | Standard | — | Phase 4 & 5 nearby volunteers by `emergency_request_id` or `lat`/`lng` with OSRM road ETA ranking |
 | `GET` | `/api/v1/emergency-alerts/{id}` | `Bearer` | Standard | — | Retrieve alert detail + status history |
 | `PATCH` | `/api/v1/emergency-alerts/{id}/status` | `Bearer` | Standard | `64 KB` | Transition status (`submitted`→`pending`→`assigned`→`accepted`→`in_progress`→`resolved`) |
 | `GET` | `/api/v1/disaster-events` | None | `60/min` per IP | — | List disaster events (`?status=active&type=&severity=`) |
@@ -483,6 +483,13 @@ Volunteers use a one-time 6-digit PIN (valid for 15 minutes) verified by the Cam
 - **`POST /api/volunteer/attendance/start-duty`** -> `200 OK`: Transitions the volunteer's active `checked_in` shift to `on_duty` with server `duty_started_at`.
 - **`POST /api/volunteer/attendance/check-out`** -> `200 OK`: Ends the volunteer's active shift (`checked_out`), records `check_out_at`, and calculates `duty_duration_minutes`.
 - **`GET /api/volunteer/attendance`** -> `200 OK`: Returns `active_attendance` and complete `records` history (`check_in_at`, `duty_started_at`, `check_out_at`, `duty_duration_formatted`).
+
+### 4.10 Nearby Volunteers Road Travel Time Fields (Phase 5 Extension)
+`GET /api/v1/volunteers/nearby` and `GET /api/v1/emergency-alerts/{id}/nearby-volunteers` preserve all Phase 4 response keys and add non-breaking Phase 5 routing fields per volunteer item:
+- `volunteer_name` (`string`), `current_location` (`{ latitude, longitude, label }`), `location_source` (`"live_gps" | "camp_fallback"`)
+- `road_distance_km` (`double?`), `estimated_travel_time_minutes` (`double?`), `estimated_travel_time_seconds` (`int?`)
+- `routing_provider` (`"osrm"`), `route_status` (`"route_available" | "route_unavailable"`), `recommendation_rank` (`int?`), `skill_match` (`bool`), `matched_skills` (`string[]`)
+- When OSRM fails or no driving route exists, `route_status` is `"route_unavailable"` and road metrics + `recommendation_rank` are `null`. See [`ANDROID_PHASE4_NEARBY_VOLUNTEERS_GUIDE.md`](ANDROID_PHASE4_NEARBY_VOLUNTEERS_GUIDE.md) for the full payload sample.
 
 ---
 

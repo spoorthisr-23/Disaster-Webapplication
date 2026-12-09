@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from './AdminUi';
+import { NearbyVolunteerBadges } from '../shared/NearbyVolunteerBadges';
 import { HeartHandshake, UserPlus, CheckCircle2, Clock, Navigation } from 'lucide-react';
 
 export function AdminRescueSection() {
@@ -178,7 +179,7 @@ export function AdminRescueSection() {
                 {nearbyByReq[req.id]?.open && (
                   <div className="p-3 rounded-xl bg-slate-50 border border-[#D8DEE8] space-y-2">
                     {nearbyByReq[req.id]?.loading ? (
-                      <p className="text-[11px] text-[#5B6475]">Finding closest available volunteers...</p>
+                      <p className="text-[11px] text-[#5B6475]">Calculating road travel times for available volunteers...</p>
                     ) : nearbyByReq[req.id]?.error ? (
                       <p className="text-[11px] text-rose-700">{nearbyByReq[req.id].error}</p>
                     ) : (nearbyByReq[req.id]?.data?.volunteers || []).length === 0 ? (
@@ -189,17 +190,11 @@ export function AdminRescueSection() {
                       <div className="space-y-1.5">
                         {nearbyByReq[req.id].data.volunteers.map((v) => (
                           <div key={v.volunteer_id} className="bg-white rounded-lg border border-[#D8DEE8] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <span className="font-bold text-[#172033]">{v.name}</span>
-                              <span className="ml-2 text-[11px] text-blue-700 font-bold">{v.distance_km} km</span>
-                              <span
-                                className={`ml-2 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                                  v.location_source === 'live_gps' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
-                                }`}
-                              >
-                                {v.location_source === 'live_gps' ? 'Live GPS' : 'Camp Fallback'}
-                              </span>
-                              <span className="ml-2 text-[11px] text-[#5B6475]">{v.effective_location?.label} · {v.skills || 'General Relief'}</span>
+                            <div className="space-y-0.5">
+                              <NearbyVolunteerBadges volunteer={v} />
+                              <p className="text-[11px] text-[#5B6475]">
+                                {(v.current_location || v.effective_location)?.label} · {v.skills || 'General Relief'}
+                              </p>
                             </div>
                             <button
                               type="button"

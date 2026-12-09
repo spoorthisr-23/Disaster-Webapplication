@@ -9,12 +9,37 @@ use App\Models\User;
 use App\Models\Volunteer;
 use App\Models\VolunteerAssignment;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class Phase4NearbyVolunteerIdentificationTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Http::fake([
+            'router.project-osrm.org/route/v1/*' => function (HttpClientRequest $request) {
+                $path = parse_url($request->url(), PHP_URL_PATH) ?: '';
+                if (preg_match('/\/([-0-9.]+),([-0-9.]+);([-0-9.]+),([-0-9.]+)/', $path, $m)) {
+                    $dist = abs((float) $m[3] - (float) $m[1]) + abs((float) $m[4] - (float) $m[2]);
+                    $meters = max(150.0, round($dist * 111000 * 1.25, 1));
+                    $seconds = max(30.0, round($meters / 8.5, 1));
+
+                    return Http::response([
+                        'code' => 'Ok',
+                        'routes' => [['distance' => $meters, 'duration' => $seconds]],
+                    ], 200);
+                }
+
+                return Http::response(['code' => 'NoRoute', 'routes' => []], 200);
+            },
+        ]);
+    }
 
     private function seedPhase4Scenario(): array
     {

@@ -12,12 +12,13 @@
 2. **Volunteer Shares Availability & Live GPS:**
    - `PATCH /api/volunteer/availability` (`is_available: true`)
    - `PATCH /api/volunteer/location` (`latitude`, `longitude`) — records `location_shared_at`
-3. **Identify Nearby Eligible Volunteers (`GET /api/v1/volunteers/nearby`, `GET /api/v1/emergency-alerts/{id}/nearby-volunteers`, `GET /api/camp-admin/sos-requests/{id}/nearby-volunteers`):**
+3. **Identify Nearby Eligible Volunteers & Road Travel Time (Phase 4 & Phase 5) (`GET /api/v1/volunteers/nearby`, `GET /api/v1/emergency-alerts/{id}/nearby-volunteers`, `GET /api/camp-admin/sos-requests/{id}/nearby-volunteers`):**
    - Excludes unavailable volunteers (`is_available = false`), busy volunteers (`assignment_status` or active emergency assignment), and deactivated users (`is_active = false`).
    - Uses **live GPS** (`location_source: "live_gps"`, `gps_status: "fresh"`) when `location_shared_at` is within the freshness threshold (`VOLUNTEER_LOCATION_FRESHNESS_MINUTES`, default `30` minutes).
    - Falls back automatically to the volunteer's **registered camp location** (`location_source: "camp_fallback"`, `gps_status: "outdated" | "missing"`) when live GPS is stale or unavailable.
    - Excludes volunteers missing both fresh GPS and valid camp coordinates, returning explicit exclusion counters in `criteria`.
-   - Computes Haversine distances (`distance_km`) and flags the closest eligible volunteer in `recommended_volunteer` (`is_recommended: true`).
+   - Calls the configurable routing provider (**OSRM** `GET /route/v1/driving/{lon},{lat};{lon},{lat}?overview=false`) for actual `road_distance_km` and `estimated_travel_time_minutes` / `estimated_travel_time_seconds` (never substituting Haversine when routing fails — failures return `route_status: "route_unavailable"` with `null` road metrics).
+   - Ranks routable volunteers by `skill_match` suitability tier (against SOS `required_resources` / `emergency_type`), then shortest `estimated_travel_time_seconds`, then `road_distance_km` tie-breaker, assigning `recommendation_rank` (`1, 2, ...`).
 4. **Camp Admin Approves Assignment (`POST /api/camp-admin/sos-requests/{id}/assign-volunteer`):**
    - Strictly validates camp SOS ownership and camp volunteer authorization (`403` otherwise, `409` on active-assignment conflict).
    - Creates the `VolunteerAssignment` (`status: "assigned"`), updates SOS status to `assigned`, and dispatches a `VolunteerDutyAssignedNotification` to the volunteer.
@@ -67,24 +68,41 @@
       "freshness_minutes": 30,
       "cutoff_at": "2026-12-09T11:00:00+00:00",
       "skill_filter": null,
+      "routing_provider": "osrm",
       "total_candidates_checked": 6,
       "excluded_unavailable": 2,
       "excluded_missing_coordinates": 1,
       "excluded_outdated_without_camp": 0,
       "excluded_outside_radius": 0,
+      "routable_count": 3,
+      "route_unavailable_count": 0,
       "returned_count": 3
     },
     "recommended_volunteer": {
       "volunteer_id": 4001,
       "volunteer_code": "VOL-2026-4001",
       "name": "Field Medic Ravi",
+      "volunteer_name": "Field Medic Ravi",
       "phone": "+919876543210",
       "skills": "First Aid, Medical Rescue",
+      "skill_match": true,
+      "matched_skills": ["medical"],
       "distance_km": 0.36,
+      "road_distance_km": 0.65,
+      "estimated_travel_time_minutes": 1.8,
+      "estimated_travel_time_seconds": 108,
+      "routing_provider": "osrm",
+      "route_status": "route_available",
+      "recommendation_rank": 1,
       "location_source": "live_gps",
       "gps_status": "fresh",
       "is_recommended": true,
-      "recommendation_reason": "Closest available volunteer (0.36 km away via Live GPS).",
+      "recommendation_reason": "Fastest suitable volunteer (1.8 min ETA, 0.65 km road via Live GPS; Skill Match: medical).",
+      "current_location": {
+        "latitude": 12.974,
+        "longitude": 77.5968,
+        "label": "Live GPS (10 min ago)"
+      },
       "effective_location": {
         "latitude": 12.974,
         "longitude": 77.5968,
@@ -96,6 +114,7 @@
   "errors": null
 }
 ```
+> **Routing Failure Note (`route_unavailable`):** If OSRM returns `NoRoute`, times out, fails, or coordinates are invalid for a volunteer, `route_status` is `"route_unavailable"`, while `road_distance_km`, `estimated_travel_time_minutes`, `estimated_travel_time_seconds`, and `recommendation_rank` are `null`. Straight-line Haversine distance is never substituted as road distance or ETA.
 
 ---
 

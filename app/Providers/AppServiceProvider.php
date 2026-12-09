@@ -7,6 +7,8 @@ use App\Models\SupplyRequest;
 use App\Models\User;
 use App\Policies\ShelterPolicy;
 use App\Policies\SupplyRequestPolicy;
+use App\Services\Routing\OsrmRoutingProvider;
+use App\Services\Routing\RoadRoutingProviderInterface;
 use Dedoc\Scramble\CacheableGenerator;
 use Dedoc\Scramble\Contracts\RouteProvider;
 use Dedoc\Scramble\Generator;
@@ -30,7 +32,14 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(RoadRoutingProviderInterface::class, function () {
+            $providerKey = (string) (config('routing.default') ?: 'osrm');
+            $driver = (string) config("routing.providers.{$providerKey}.driver", $providerKey);
+
+            return match ($driver) {
+                default => new OsrmRoutingProvider(),
+            };
+        });
     }
 
     /**

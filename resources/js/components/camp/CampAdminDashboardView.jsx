@@ -4,7 +4,8 @@ import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from '../admin/AdminUi';
 import { CampMapView } from './CampMapView';
 import { CampPinVerificationSection } from './CampPinVerificationSection';
-import { Home, Users, UserCheck, Package, AlertTriangle, RefreshCw, Plus, Send, Activity, ArrowUpRight, Bell, MapPin, Check, Clock, Navigation, Sparkles } from 'lucide-react';
+import { NearbyVolunteerBadges } from '../shared/NearbyVolunteerBadges';
+import { Home, Users, UserCheck, Package, AlertTriangle, RefreshCw, Plus, Send, Activity, ArrowUpRight, Bell, MapPin, Check, Clock, Navigation } from 'lucide-react';
 
 export function CampAdminDashboardView({ activeSection = 'overview', setActiveSection, onUnreadCountChange }) {
   const [overview, setOverview] = useState(null);
@@ -925,27 +926,20 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                             </div>
 
                             {nearbyBySos[r.id]?.loading ? (
-                              <p className="text-[11px] text-[#5B6475]">Calculating distances using live GPS and camp fallback...</p>
+                              <p className="text-[11px] text-[#5B6475]">Calculating road distances and estimated travel times...</p>
                             ) : nearbyBySos[r.id]?.error ? (
                               <p className="text-[11px] text-rose-700 font-medium">{nearbyBySos[r.id].error}</p>
                             ) : (
                               <>
-                                {nearbyBySos[r.id]?.data?.recommended_volunteer && (
+                                {nearbyBySos[r.id]?.data?.recommended_volunteer ? (
                                   <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
-                                    <div className="space-y-0.5">
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
-                                          <Sparkles className="w-3 h-3" /> Recommended Closest Volunteer
-                                        </span>
-                                        <span className="font-bold text-[#172033]">
-                                          {nearbyBySos[r.id].data.recommended_volunteer.name} ({nearbyBySos[r.id].data.recommended_volunteer.volunteer_code})
-                                        </span>
-                                        <span className="font-bold text-emerald-800">
-                                          {nearbyBySos[r.id].data.recommended_volunteer.distance_km} km
-                                        </span>
-                                      </div>
+                                    <div className="space-y-1">
+                                      <NearbyVolunteerBadges volunteer={nearbyBySos[r.id].data.recommended_volunteer} />
                                       <p className="text-[11px] text-emerald-900">
-                                        {nearbyBySos[r.id].data.recommended_volunteer.effective_location?.label}
+                                        {nearbyBySos[r.id].data.recommended_volunteer.recommendation_reason ||
+                                          `${nearbyBySos[r.id].data.recommended_volunteer.estimated_travel_time_minutes} min ETA · ${nearbyBySos[r.id].data.recommended_volunteer.road_distance_km} km road`}
+                                        {' · '}
+                                        {(nearbyBySos[r.id].data.recommended_volunteer.current_location || nearbyBySos[r.id].data.recommended_volunteer.effective_location)?.label}
                                         {nearbyBySos[r.id].data.recommended_volunteer.skills ? ` · Skills: ${nearbyBySos[r.id].data.recommended_volunteer.skills}` : ''}
                                         {nearbyBySos[r.id].data.recommended_volunteer.phone ? ` · ${nearbyBySos[r.id].data.recommended_volunteer.phone}` : ''}
                                       </p>
@@ -961,7 +955,11 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                                         : 'Approve & Assign Volunteer'}
                                     </button>
                                   </div>
-                                )}
+                                ) : (nearbyBySos[r.id]?.data?.volunteers || []).length > 0 ? (
+                                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-medium">
+                                    Road routing returned unavailable for eligible volunteers. You may still review and manually assign a volunteer below.
+                                  </div>
+                                ) : null}
 
                                 {(nearbyBySos[r.id]?.data?.volunteers || []).length === 0 ? (
                                   <p className="text-[11px] text-[#5B6475]">
@@ -974,24 +972,12 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                                     {nearbyBySos[r.id].data.volunteers.map((v) => (
                                       <div key={v.volunteer_id} className="bg-white rounded-lg border border-[#D8DEE8] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                                         <div className="space-y-0.5">
-                                          <div className="flex flex-wrap items-center gap-2">
-                                            <span className="font-bold text-[#172033]">{v.name}</span>
-                                            <span className="text-[10px] font-semibold text-[#5B6475]">{v.volunteer_code}</span>
-                                            <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-bold text-[10px]">
-                                              {v.distance_km} km away
-                                            </span>
-                                            <span
-                                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                                                v.location_source === 'live_gps'
-                                                  ? 'bg-emerald-50 text-emerald-700'
-                                                  : 'bg-amber-50 text-amber-800'
-                                              }`}
-                                            >
-                                              {v.location_source === 'live_gps' ? 'Live GPS' : 'Camp Fallback'}
-                                            </span>
-                                          </div>
+                                          <NearbyVolunteerBadges volunteer={v} highlightRecommended={false} />
                                           <p className="text-[11px] text-[#5B6475]">
-                                            {v.effective_location?.label} · Skills: {v.skills || 'General Relief'} · Phone: {v.phone || '—'}
+                                            {(v.current_location || v.effective_location)?.label}
+                                            {' · '}Skills: {v.skills || 'General Relief'}
+                                            {' · '}Phone: {v.phone || '—'}
+                                            {v.route_status === 'route_unavailable' ? ' · Road route unavailable (no travel time estimate)' : ''}
                                           </p>
                                         </div>
                                         <button
