@@ -16,10 +16,11 @@ export function TopHeader({
   onOpenMobileSidebar,
   adminSection = 'overview',
   campSection = 'overview',
+  volunteerSection = 'overview',
 }) {
   const isAdmin = user?.role === 'admin';
-  const isOrg = user?.role === 'organization';
   const isCampAdmin = user?.role === 'camp_head' || user?.role === 'camp_admin';
+  const isVolunteer = user?.role === 'volunteer';
 
   const adminLabels = {
     overview: 'Admin Dashboard Overview',
@@ -47,9 +48,18 @@ export function TopHeader({
     activities: 'Recent Activities',
   };
 
+  const volunteerLabels = {
+    overview: 'Volunteer Dashboard',
+    assignments: 'My Assignments & SOS',
+    notifications: 'Duty Notifications',
+    attendance: 'Camp PIN & Attendance',
+    reports: 'Field Activity Reports',
+  };
+
   const tabLabels = {
     admin: adminLabels[adminSection] || 'Admin Dashboard',
     camp_admin: campLabels[campSection] || 'Camp Admin Dashboard',
+    volunteer: volunteerLabels[volunteerSection] || 'Volunteer Dashboard',
     dashboard: 'Operations Dashboard',
     citizen: 'Citizen SOS & Tracking',
     organization: 'Organization Command Hub',
@@ -118,6 +128,8 @@ export function TopHeader({
                     ? 'Admin'
                     : isCampAdmin
                     ? user.shelter?.shelter_name || 'Camp Operations'
+                    : isVolunteer
+                    ? user.volunteer_code || 'Field Volunteer'
                     : user.organization?.name || 'Field Coordinator'}
                 </p>
               </div>

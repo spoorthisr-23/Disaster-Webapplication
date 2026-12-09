@@ -32,6 +32,31 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/organization/shelter-requests', [OrganizationController::class, 'storeShelterRequest']);
     Route::post('/organization/distributions', [OrganizationController::class, 'storeDistribution']);
 
+    // Strict Organization Admin operational camp, camp-admin, and supply-request management
+    Route::middleware('organization')->prefix('organization')->group(function () {
+        Route::get('/camps', [OrganizationController::class, 'camps']);
+        Route::post('/camps', [OrganizationController::class, 'storeCamp'])
+            ->middleware('limit.json:64');
+        Route::put('/camps/{id}', [OrganizationController::class, 'updateCamp'])
+            ->middleware('limit.json:64');
+
+        Route::get('/camp-admins', [OrganizationController::class, 'campAdmins']);
+        Route::post('/camp-admins', [OrganizationController::class, 'storeCampAdmin'])
+            ->middleware('limit.json:64');
+        Route::patch('/camp-admins/{id}/camp', [OrganizationController::class, 'assignCampAdminShelter'])
+            ->middleware('limit.json:64');
+        Route::patch('/camp-admins/{id}/status', [OrganizationController::class, 'updateCampAdminStatus'])
+            ->middleware('limit.json:64');
+
+        Route::get('/supply-requests', [OrganizationController::class, 'supplyRequests']);
+        Route::get('/supply-requests/{id}', [OrganizationController::class, 'showSupplyRequest']);
+        Route::post('/supply-requests/{id}/approve', [OrganizationController::class, 'approveSupplyRequest'])
+            ->middleware('limit.json:64');
+        Route::post('/supply-requests/{id}/reject', [OrganizationController::class, 'rejectSupplyRequest'])
+            ->middleware('limit.json:64');
+        Route::post('/supply-requests/{id}/fulfill', [OrganizationController::class, 'fulfillSupplyRequest']);
+    });
+
     // Scoped queries for logged-in organization
     Route::get('/my-shelters', [OrganizationController::class, 'myShelters']);
     Route::get('/my-resources', [OrganizationController::class, 'myResources']);
@@ -240,6 +265,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'admin'])->group(function ()
     Route::post('/rescue-coordination/assign', [\App\Http\Controllers\AdminController::class, 'assignRescueVolunteer']);
 
     Route::get('/camps', [\App\Http\Controllers\AdminController::class, 'camps']);
+    Route::patch('/camps/{id}/organization', [\App\Http\Controllers\AdminController::class, 'assignCampOrganization']);
     Route::get('/resources', [\App\Http\Controllers\AdminController::class, 'resources']);
     Route::get('/reports', [\App\Http\Controllers\AdminController::class, 'reports']);
     Route::get('/activity-logs', [\App\Http\Controllers\AdminController::class, 'activityLogs']);

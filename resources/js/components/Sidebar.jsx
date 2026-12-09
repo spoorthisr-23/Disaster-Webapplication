@@ -40,10 +40,22 @@ export function Sidebar({
   campSection = 'overview',
   setCampSection,
   campUnreadCount = 0,
+  volunteerSection = 'overview',
+  setVolunteerSection,
+  volunteerUnreadCount = 0,
 }) {
   const isAdmin = user?.role === 'admin';
   const isOrg = user?.role === 'organization';
   const isCampAdmin = user?.role === 'camp_head' || user?.role === 'camp_admin';
+  const isVolunteer = user?.role === 'volunteer';
+
+  const volunteerNavItems = [
+    { id: 'overview', label: 'Volunteer Overview', icon: LayoutDashboard },
+    { id: 'assignments', label: 'My Assignments & SOS', icon: HeartHandshake },
+    { id: 'notifications', label: 'Duty Notifications', icon: AlertOctagon, badge: volunteerUnreadCount > 0 ? String(volunteerUnreadCount) : null },
+    { id: 'attendance', label: 'Camp PIN & Attendance', icon: KeyRound },
+    { id: 'reports', label: 'Field Reports', icon: FileText },
+  ];
 
   const campNavItems = [
     { id: 'overview', label: 'Camp Overview', icon: LayoutDashboard },
@@ -78,7 +90,9 @@ export function Sidebar({
   const orgSubItems = [
     { id: 'overview', label: 'Main Overview', icon: LayoutDashboard },
     { id: 'map', label: 'Map View', icon: MapPin },
+    { id: 'camp_management', label: 'Camp & Admin Management', icon: Users },
     { id: 'shelters', label: 'Shelter Capacity Requests', icon: Home, badge: '585 free' },
+    { id: 'supply_requests', label: 'Camp Supply Requests', icon: ClipboardList },
     { id: 'inventory', label: 'Resource Inventory', icon: Package },
     { id: 'volunteers', label: 'Volunteer Roster', icon: HeartHandshake, badge: '2' },
     { id: 'distributions', label: 'Distribution Ledger', icon: Share2 },
@@ -117,7 +131,6 @@ export function Sidebar({
       items: [
         { id: 'dashboard', label: 'Operations Dashboard', icon: LayoutDashboard },
         { id: 'citizen', label: 'Citizen SOS & Tracking', icon: AlertOctagon, isSos: true },
-        { id: 'organization', label: 'Organization Portal', icon: Building2 },
       ],
     },
     {
@@ -263,14 +276,69 @@ export function Sidebar({
                       if (isMobileOpen && setIsMobileOpen) setIsMobileOpen(false);
                     }}
                     title={item.label}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition cursor-pointer ${
                       isActive
                         ? 'bg-blue-600 text-white font-semibold shadow-xs'
                         : 'text-[#5B6475] hover:text-[#172033] hover:bg-slate-100'
                     }`}
                   >
-                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#5B6475]'}`} />
-                    <span className="truncate">{item.label}</span>
+                    <span className="flex items-center gap-3 min-w-0">
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#5B6475]'}`} />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.id === 'sos' && campUnreadCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white">
+                        {campUnreadCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Logout"
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer mt-2"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span className="truncate">Logout</span>
+              </button>
+            </div>
+          ) : isVolunteer ? (
+            <div className="space-y-1">
+              <div className="px-3 pb-1.5 text-[10px] font-bold text-[#8896AB] tracking-wider uppercase">
+                VOLUNTEER PORTAL
+              </div>
+              {volunteerNavItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === 'volunteer' && volunteerSection === item.id;
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('volunteer');
+                      if (setVolunteerSection) setVolunteerSection(item.id);
+                      if (isMobileOpen && setIsMobileOpen) setIsMobileOpen(false);
+                    }}
+                    title={item.label}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                      isActive
+                        ? 'bg-blue-600 text-white font-semibold shadow-xs'
+                        : 'text-[#5B6475] hover:text-[#172033] hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#5B6475]'}`} />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.badge && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white">
+                        {item.badge}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -448,6 +516,8 @@ export function Sidebar({
                       ? 'System Administrator'
                       : isCampAdmin
                       ? user.shelter?.shelter_name || 'Camp Operations'
+                      : isVolunteer
+                      ? user.volunteer_code || user.shelter?.shelter_name || 'Field Volunteer'
                       : user.organization?.name || 'Field Coordinator'}
                   </p>
                 </div>

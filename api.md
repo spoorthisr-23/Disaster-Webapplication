@@ -144,6 +144,16 @@ Web SPA endpoints (`/api/login`, `/api/me`, `/api/organization/*`, `/api/shelter
   - `PATCH /api/camp-admin/sos-requests/{id}/status` — Body `{ "status": "processing|assigned|accepted|in_progress|resolved|cancelled", "note": "..." }`. Enforces strict camp ownership (`403` for other camps) and `EmergencyAlertService::ALLOWED_TRANSITIONS` (`422` on invalid transition).
   - `GET /api/camp-admin/notifications?unread_only=1` — Returns `{ unread_count, notifications[] }` backed by Laravel `notifications` (`NewSosCampNotification`, deduplicated per `(user_id, emergency_request_id)`).
   - `POST /api/camp-admin/notifications/{notificationId}/read` & `POST /api/camp-admin/notifications/read-all` — Marks Camp Admin alerts read (`404` if not owned by authenticated user).
+- **Organization Admin Camp & Camp Admin Management (`/api/organization/camps*`, `/api/organization/camp-admins*`, `auth:sanctum`, `organization`):**
+  - `GET /api/organization/camps`, `POST /api/organization/camps`, `PUT /api/organization/camps/{id}` — List, create, and update relief camps strictly owned by the authenticated organization (`shelters.organization_id`).
+  - `GET /api/organization/camp-admins`, `POST /api/organization/camp-admins` — List and create independent `camp_admin` / `camp_head` accounts strictly bound to an organization-owned `shelter_id`.
+  - `PATCH /api/organization/camp-admins/{id}/camp` & `PATCH /api/organization/camp-admins/{id}/status` — Reassign an organization's Camp Admin to another owned camp or activate/deactivate access.
+- **Organization Admin Camp Supply Requests (`/api/organization/supply-requests*`, `auth:sanctum`, `organization`):**
+  - `GET /api/organization/supply-requests?status=&shelter_id=` — Lists camp supply requests strictly scoped to camps owned by the authenticated organization (`shelters.organization_id`), with summary counters (`total`, `pending_review`, `approved`, `rejected`, `fulfilled`).
+  - `GET /api/organization/supply-requests/{id}` — Views full details of an owned camp supply request including items, warehouse stock, and current camp inventory (`403` across organizations).
+  - `POST /api/organization/supply-requests/{id}/approve` — Approves a `PENDING_REVIEW` request (`{ "items": [{ "id": 1, "approved_quantity": 50 }] }`, optional overrides defaulting to `requested_quantity`).
+  - `POST /api/organization/supply-requests/{id}/reject` — Rejects a `PENDING_REVIEW` request (`{ "rejection_reason": "..." }`).
+  - `POST /api/organization/supply-requests/{id}/fulfill` — Atomically fulfills an `APPROVED` request inside a DB row-locked transaction, increments `camp_inventories`, records `camp_inventory_movements` (`received`), decrements org warehouse `resources`, and prevents duplicate fulfillment (`422` if not `APPROVED`).
 - **Web Portals:** `/api/login`, `/api/me`, `/api/logout`, `/api/organization/*`, `/api/admin/*`, `/api/camp-admin/*`
 
 For full request/response schemas and live try-it-out testing, open **`/docs/api`** or fetch **`/docs/api.json`**. See also [`docs/ANDROID_API_CONTRACT.md`](docs/ANDROID_API_CONTRACT.md) for detailed Android DTO examples.

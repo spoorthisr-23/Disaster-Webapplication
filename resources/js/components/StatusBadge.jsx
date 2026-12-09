@@ -2,6 +2,7 @@ import React from 'react';
 
 const statusStyles = {
   pending: 'bg-amber-100 text-amber-800 border-amber-200',
+  pending_review: 'bg-amber-100 text-amber-800 border-amber-200',
   submitted: 'bg-amber-100 text-amber-800 border-amber-200',
   processing: 'bg-sky-100 text-sky-800 border-sky-200',
   reported: 'bg-amber-100 text-amber-800 border-amber-200',

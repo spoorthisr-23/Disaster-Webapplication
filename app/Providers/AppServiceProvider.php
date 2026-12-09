@@ -2,7 +2,11 @@
 
 namespace App\Providers;
 
+use App\Models\Shelter;
+use App\Models\SupplyRequest;
 use App\Models\User;
+use App\Policies\ShelterPolicy;
+use App\Policies\SupplyRequestPolicy;
 use Dedoc\Scramble\CacheableGenerator;
 use Dedoc\Scramble\Contracts\RouteProvider;
 use Dedoc\Scramble\Generator;
@@ -34,6 +38,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Gate::policy(SupplyRequest::class, SupplyRequestPolicy::class);
+        Gate::policy(Shelter::class, ShelterPolicy::class);
+
         RateLimiter::for('public-sos', function (Request $request) {
             return [
                 Limit::perMinute(10)->by('sos-min:' . $request->ip()),

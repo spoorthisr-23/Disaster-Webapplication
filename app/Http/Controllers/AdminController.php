@@ -936,6 +936,60 @@ class AdminController extends Controller
     }
 
     /**
+     * Explicitly assign or transfer ownership of a relief camp to an Organization.
+     */
+    public function assignCampOrganization(Request $request, int $id): JsonResponse
+    {
+        $shelter = Shelter::where('shelter_id', $id)->first();
+        if (!$shelter) {
+            return response()->json(['message' => 'Relief camp not found.'], 404);
+        }
+
+        $validated = $request->validate([
+            'organization_id' => ['nullable', 'integer', 'exists:organizations,id'],
+        ]);
+
+        $newOrgId = $validated['organization_id'] !== null ? (int) $validated['organization_id'] : null;
+        $previousOrgId = $shelter->organization_id !== null ? (int) $shelter->organization_id : null;
+
+        DB::transaction(function () use ($shelter, $newOrgId) {
+            $shelter->update(['organization_id' => $newOrgId]);
+
+            if ($newOrgId !== null) {
+                EmergencyRequest::where('shelter_id', $shelter->shelter_id)
+                    ->whereNull('organization_id')
+                    ->update(['organization_id' => $newOrgId]);
+
+                User::whereIn('role', ['camp_head', 'camp_admin'])
+                    ->where('shelter_id', $shelter->shelter_id)
+                    ->update(['organization_id' => $newOrgId]);
+            }
+        });
+
+        $fresh = $shelter->fresh('organization');
+        $orgLabel = $fresh->organization?->name ?? 'Unassigned (Central)';
+
+        $this->logAdminAction(
+            $request,
+            'camp_organization_assigned',
+            'shelter',
+            $shelter->shelter_id,
+            "Assigned relief camp '{$shelter->shelter_name}' to {$orgLabel}.",
+            ['from_organization_id' => $previousOrgId, 'to_organization_id' => $newOrgId]
+        );
+
+        return response()->json([
+            'message' => "Relief camp '{$shelter->shelter_name}' ownership updated to {$orgLabel}.",
+            'camp' => [
+                'shelter_id' => $fresh->shelter_id,
+                'shelter_name' => $fresh->shelter_name,
+                'organization_id' => $fresh->organization_id,
+                'organization_name' => $fresh->organization?->name,
+            ],
+        ]);
+    }
+
+    /**
      * System-wide read-only resource monitoring (inventory, shortages, and org/camp requests).
      */
     public function resources(Request $request): JsonResponse
@@ -968,17 +1022,27 @@ class AdminController extends Controller
         $reliefRequests = ReliefRequest::orderByDesc('created_at')->get();
         $supplyRequests = [];
         if (Schema::hasTable('supply_requests')) {
-            $supplyRequests = DB::table('supply_requests')
+            $supplyQuery = DB::table('supply_requests')
                 ->leftJoin('shelters', 'supply_requests.shelter_id', '=', 'shelters.shelter_id')
+                ->leftJoin('organizations', 'shelters.organization_id', '=', 'organizations.id')
                 ->leftJoin('users', 'supply_requests.requested_by', '=', 'users.id')
                 ->select(
                     'supply_requests.id',
+                    'supply_requests.shelter_id',
                     'supply_requests.status',
                     'supply_requests.rejection_reason',
                     'supply_requests.created_at',
                     'shelters.shelter_name',
+                    'shelters.organization_id',
+                    'organizations.name as organization_name',
                     'users.name as requested_by_name'
-                )
+                );
+
+            if ($request->filled('organization_id')) {
+                $supplyQuery->where('shelters.organization_id', (int) $request->query('organization_id'));
+            }
+
+            $supplyRequests = $supplyQuery
                 ->orderByDesc('supply_requests.id')
                 ->get()
                 ->all();
@@ -988,8 +1052,12 @@ class AdminController extends Controller
             ->groupBy('category')
             ->get();
 
-        $pendingSupply = collect($supplyRequests)->filter(fn ($r) => strtolower((string) $r->status) === 'pending')->count();
-        $fulfilledSupply = collect($supplyRequests)->filter(fn ($r) => in_array(strtolower((string) $r->status), ['fulfilled', 'approved', 'completed'], true))->count();
+        $pendingSupply = collect($supplyRequests)
+            ->filter(fn ($r) => in_array(strtolower((string) $r->status), ['pending', 'pending_review'], true))
+            ->count();
+        $fulfilledSupply = collect($supplyRequests)
+            ->filter(fn ($r) => in_array(strtolower((string) $r->status), ['fulfilled', 'completed'], true))
+            ->count();
 
         return response()->json([
             'summary' => [

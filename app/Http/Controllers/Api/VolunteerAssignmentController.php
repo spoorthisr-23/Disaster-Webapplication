@@ -38,13 +38,29 @@ class VolunteerAssignmentController extends Controller
     public function store(StoreAssignmentRequest $request): JsonResponse
     {
         $validated = $request->validated();
-        $volunteer = Volunteer::findOrFail((int) $validated['volunteer_id']);
+        $volunteer = Volunteer::with('user')->findOrFail((int) $validated['volunteer_id']);
         $type = $validated['assignment_type'];
         $user = $request->user();
+
+        if ($user->isOrganization()) {
+            if (!$user->organization_id) {
+                return $this->errorResponse('No active organization linked to this account.', 403);
+            }
+            if ($volunteer->organization_id !== null && (int) $volunteer->organization_id !== (int) $user->organization_id) {
+                return $this->errorResponse('You cannot assign a volunteer belonging to another organization.', 403);
+            }
+        }
 
         if ($type === 'emergency_request') {
             $requestId = (int) $validated['emergency_request_id'];
             $alert = EmergencyRequest::with('shelter')->findOrFail($requestId);
+
+            if ($user->isOrganization()) {
+                $alertOrgId = $alert->organization_id ?? $alert->shelter?->organization_id;
+                if ($alertOrgId !== null && (int) $alertOrgId !== (int) $user->organization_id) {
+                    return $this->errorResponse('This emergency request does not belong to your organization.', 403);
+                }
+            }
 
             try {
                 $assignment = $this->dispatchService->assignVolunteerToEmergency(
@@ -62,7 +78,11 @@ class VolunteerAssignmentController extends Controller
 
         // Relief camp assignment
         $shelterId = (int) $validated['shelter_id'];
-        Shelter::findOrFail($shelterId);
+        $shelter = Shelter::findOrFail($shelterId);
+
+        if ($user->isOrganization() && $shelter->organization_id !== null && (int) $shelter->organization_id !== (int) $user->organization_id) {
+            return $this->errorResponse('This relief camp does not belong to your organization.', 403);
+        }
 
         $duplicateCamp = VolunteerAssignment::where('volunteer_id', $volunteer->volunteer_id)
             ->where('shelter_id', $shelterId)
@@ -74,7 +94,7 @@ class VolunteerAssignmentController extends Controller
             return $this->errorResponse('Volunteer already has an active assignment at this relief camp.', 409);
         }
 
-        $assignment = DB::transaction(function () use ($volunteer, $shelterId, $user, $validated) {
+        $assignment = DB::transaction(function () use ($volunteer, $shelter, $shelterId, $user, $validated) {
             $assignment = VolunteerAssignment::create([
                 'volunteer_id' => $volunteer->volunteer_id,
                 'emergency_request_id' => null,
@@ -86,10 +106,19 @@ class VolunteerAssignmentController extends Controller
                 'assigned_at' => now(),
             ]);
 
+            $targetOrgId = $shelter->organization_id ?? $volunteer->organization_id;
             $volunteer->update([
                 'shelter_id' => $shelterId,
+                'organization_id' => $targetOrgId,
                 'assignment_status' => 'assigned',
             ]);
+
+            if ($volunteer->user) {
+                $volunteer->user->update([
+                    'shelter_id' => $shelterId,
+                    'organization_id' => $targetOrgId,
+                ]);
+            }
 
             return $assignment->fresh(['volunteer', 'shelter']);
         });

@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../api';
 import { StatusBadge } from './StatusBadge';
 import { OrganizationMapView } from './OrganizationMapView';
+import { OrgCampManagementSection } from './organization/OrgCampManagementSection';
+import { OrgCampSupplyRequestsSection } from './organization/OrgCampSupplyRequestsSection';
 import { 
   LayoutDashboard,
   Package,
@@ -27,6 +29,8 @@ import {
   Eye,
   X
 } from 'lucide-react';
+
+const orgDashboardMemoryCache = {};
 
 export function OrganizationDashboardView({
   onNavigate,
@@ -56,10 +60,13 @@ export function OrganizationDashboardView({
   const [localActiveSection, setLocalActiveSection] = useState('overview');
   const activeSection = propActiveSection || localActiveSection;
   const setActiveSection = propSetActiveSection || setLocalActiveSection;
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `${currentUser?.id || 'guest'}:${selectedOrgId}`;
+  const initialCached = orgDashboardMemoryCache[cacheKey] || null;
+
+  const [loading, setLoading] = useState(!initialCached);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
-  const [dashboardData, setDashboardData] = useState(null);
+  const [dashboardData, setDashboardData] = useState(initialCached);
 
   // Modals for staff management
   const [selectedVolunteer, setSelectedVolunteer] = useState(null);
@@ -131,9 +138,11 @@ export function OrganizationDashboardView({
 
   // Fetch live dashboard telemetry
   const loadDashboard = async (orgId = selectedOrgId) => {
+    const key = `${currentUser?.id || 'guest'}:${orgId}`;
     try {
       setError(null);
       const data = await api.getOrganizationDashboard(orgId);
+      orgDashboardMemoryCache[key] = data;
       setDashboardData(data);
     } catch (err) {
       console.error('Failed to load organization dashboard:', err);
@@ -605,7 +614,7 @@ export function OrganizationDashboardView({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                   <div className="p-2.5 bg-slate-50 rounded-lg border border-gray-100">
                     <span className="text-[10px] text-[#5B6475] font-medium">Available Units</span>
                     <p className="text-base font-bold text-[#172033] mt-0.5">{inventory.total_available_stock?.toLocaleString() ?? 0}</p>
@@ -616,10 +625,38 @@ export function OrganizationDashboardView({
                     <p className="text-base font-bold text-[#172033] mt-0.5">{volunteers.available} of {volunteers.total}</p>
                     <span className="text-[10px] text-purple-600 font-medium">Ready for deployment</span>
                   </div>
+                  <div className="p-2.5 bg-slate-50 rounded-lg border border-gray-100">
+                    <span className="text-[10px] text-[#5B6475] font-medium">Camp Supply Requests</span>
+                    <p className="text-base font-bold text-[#172033] mt-0.5">{statistics.pending_supply_requests ?? 0} Pending</p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('supply_requests')}
+                      className="text-[10px] text-blue-700 font-semibold hover:underline cursor-pointer"
+                    >
+                      Review Camp Requests →
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
           </section>
+        )}
+
+        {/* CAMP & CAMP ADMIN MANAGEMENT SECTION */}
+        {(activeSection === 'camp_management' || activeSection === 'all') && (
+          <OrgCampManagementSection
+            currentUser={currentUser}
+            onOpenCampDetail={openCampDetailModal}
+            onUpdated={() => loadDashboard(selectedOrgId)}
+          />
+        )}
+
+        {/* CAMP SUPPLY REQUESTS SECTION */}
+        {(activeSection === 'supply_requests' || activeSection === 'all') && (
+          <OrgCampSupplyRequestsSection
+            currentUser={currentUser}
+            onSupplyUpdated={() => loadDashboard(selectedOrgId)}
+          />
         )}
 
         {/* 2. REGIONAL SHELTERS & CAPACITY REQUESTS (OPTION A) */}

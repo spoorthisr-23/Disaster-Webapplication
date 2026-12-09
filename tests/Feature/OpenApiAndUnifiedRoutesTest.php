@@ -46,6 +46,16 @@ class OpenApiAndUnifiedRoutesTest extends TestCase
         $this->assertArrayHasKey('/volunteer/assignments/{id}/start-duty', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/volunteer/login', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/organization/shelter-requests', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/organization/camps', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/organization/camps/{id}', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/organization/camp-admins', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/organization/camp-admins/{id}/camp', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/organization/camp-admins/{id}/status', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/organization/supply-requests', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/organization/supply-requests/{id}', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/organization/supply-requests/{id}/approve', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/organization/supply-requests/{id}/reject', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/organization/supply-requests/{id}/fulfill', $spec['paths'] ?? []);
     }
 
     public function test_organization_shelter_requests_route_is_handled_by_laravel_with_auth(): void

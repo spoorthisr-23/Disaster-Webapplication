@@ -589,7 +589,7 @@ class CampAdminController extends Controller
 
         $availableCatalog = Resource::when(
             $camp->organization_id,
-            fn ($q) => $q->where('organization_id', $camp->organization_id)->orWhereNull('organization_id')
+            fn ($q) => $q->where(fn ($sq) => $sq->where('organization_id', $camp->organization_id)->orWhereNull('organization_id'))
         )->orderBy('item_name')->get(['resource_id', 'item_name', 'category', 'unit', 'quantity_available']);
 
         return response()->json([
@@ -632,7 +632,7 @@ class CampAdminController extends Controller
 
         $catalog = Resource::when(
             $camp->organization_id,
-            fn ($q) => $q->where('organization_id', $camp->organization_id)->orWhereNull('organization_id')
+            fn ($q) => $q->where(fn ($sq) => $sq->where('organization_id', $camp->organization_id)->orWhereNull('organization_id'))
         )->orderBy('item_name')->get(['resource_id', 'item_name', 'category', 'unit', 'quantity_available']);
 
         return response()->json([

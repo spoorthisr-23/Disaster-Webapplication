@@ -91,6 +91,24 @@ export const api = {
   updateCampOccupancy: (id, data) => request(`/organization/shelters/${id}/occupancy`, { method: 'PUT', body: JSON.stringify(data) }),
   requestShelterCapacity: (data) => request('/organization/shelter-requests', { method: 'POST', body: JSON.stringify(data) }),
   createDispatch: (data) => request('/organization/distributions', { method: 'POST', body: JSON.stringify(data) }),
+  getOrganizationSupplyRequests: (params = '') => request(`/organization/supply-requests${params}`),
+  getOrganizationSupplyRequest: (id) => request(`/organization/supply-requests/${id}`),
+  approveOrganizationSupplyRequest: (id, data = {}) =>
+    request(`/organization/supply-requests/${id}/approve`, { method: 'POST', body: JSON.stringify(data) }),
+  rejectOrganizationSupplyRequest: (id, rejection_reason) =>
+    request(`/organization/supply-requests/${id}/reject`, { method: 'POST', body: JSON.stringify({ rejection_reason }) }),
+  fulfillOrganizationSupplyRequest: (id) =>
+    request(`/organization/supply-requests/${id}/fulfill`, { method: 'POST' }),
+  getOrganizationCamps: () => request('/organization/camps'),
+  createOrganizationCamp: (data) => request('/organization/camps', { method: 'POST', body: JSON.stringify(data) }),
+  updateOrganizationCamp: (id, data) => request(`/organization/camps/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  getOrganizationCampAdmins: () => request('/organization/camp-admins'),
+  createOrganizationCampAdmin: (data) =>
+    request('/organization/camp-admins', { method: 'POST', body: JSON.stringify(data) }),
+  assignOrganizationCampAdminCamp: (id, shelter_id) =>
+    request(`/organization/camp-admins/${id}/camp`, { method: 'PATCH', body: JSON.stringify({ shelter_id }) }),
+  updateOrganizationCampAdminStatus: (id, is_active) =>
+    request(`/organization/camp-admins/${id}/status`, { method: 'PATCH', body: JSON.stringify({ is_active }) }),
 
   // 10. Auth Operations
   logout: () => request('/logout', { method: 'POST' }),
@@ -124,6 +142,8 @@ export const api = {
   adminAssignRescueVolunteer: (data) =>
     request('/admin/rescue-coordination/assign', { method: 'POST', body: JSON.stringify(data) }),
   adminCamps: (params = '') => request(`/admin/camps${params}`),
+  adminAssignCampOrganization: (shelterId, organization_id) =>
+    request(`/admin/camps/${shelterId}/organization`, { method: 'PATCH', body: JSON.stringify({ organization_id }) }),
   adminResources: (params = '') => request(`/admin/resources${params}`),
   adminReports: () => request('/admin/reports'),
   adminActivityLogs: (params = '') => request(`/admin/activity-logs${params}`),
@@ -169,4 +189,22 @@ export const api = {
   campAdminRecommendSos: (data) =>
     request('/camp-admin/recommendations', { method: 'POST', body: JSON.stringify(data) }),
   campAdminActivities: () => request('/camp-admin/activities'),
+
+  // 13. Volunteer Portal Operations (Authenticated Volunteer)
+  volunteerDashboard: () => request('/volunteer/dashboard'),
+  volunteerNotifications: () => request('/volunteer/notifications'),
+  volunteerMarkNotificationRead: (id) => request(`/volunteer/notifications/${id}/read`, { method: 'POST' }),
+  volunteerMarkAllNotificationsRead: () => request('/volunteer/notifications/read-all', { method: 'POST' }),
+  volunteerUpdateAvailability: (data) => request('/volunteer/availability', { method: 'PATCH', body: JSON.stringify(data) }),
+  volunteerUpdateLocation: (data) => request('/volunteer/location', { method: 'PATCH', body: JSON.stringify(data) }),
+  volunteerRegeneratePin: () => request('/volunteer/pin/regenerate', { method: 'POST' }),
+  volunteerAttendanceStartDuty: () => request('/volunteer/attendance/start-duty', { method: 'POST' }),
+  volunteerAttendanceCheckOut: () => request('/volunteer/attendance/check-out', { method: 'POST' }),
+  volunteerAcceptAssignment: (id) => request(`/assignments/${id}/accept`, { method: 'PATCH' }),
+  volunteerRejectAssignment: (id, rejection_reason) =>
+    request(`/assignments/${id}/reject`, { method: 'PATCH', body: JSON.stringify({ rejection_reason }) }),
+  volunteerStartEmergencyDuty: (id) => request(`/volunteer/assignments/${id}/start-duty`, { method: 'POST' }),
+  volunteerUpdateAssignmentStatus: (id, data) =>
+    request(`/assignments/${id}/status`, { method: 'PATCH', body: JSON.stringify(data) }),
+  volunteerSubmitReport: (data) => request('/volunteer/reports', { method: 'POST', body: JSON.stringify(data) }),
 };

@@ -13,6 +13,8 @@ export function AdminCampsSection() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [orgFilter, setOrgFilter] = useState('');
+  const [success, setSuccess] = useState(null);
+  const [assigningCampId, setAssigningCampId] = useState(null);
   const requestSeqRef = useRef(0);
 
   const load = useCallback(async (silent = false) => {
@@ -63,12 +65,28 @@ export function AdminCampsSection() {
     });
   }, [camps, search, statusFilter, orgFilter]);
 
+  const handleAssignOrganization = async (camp, nextOrgId) => {
+    setError(null);
+    setSuccess(null);
+    setAssigningCampId(camp.shelter_id);
+    try {
+      const payloadOrgId = nextOrgId ? Number(nextOrgId) : null;
+      const res = await api.adminAssignCampOrganization(camp.shelter_id, payloadOrgId);
+      setSuccess(res.message || `Updated ownership for ${camp.shelter_name}.`);
+      await load(true);
+    } catch (err) {
+      setError(err.message || 'Unable to assign relief camp organization.');
+    } finally {
+      setAssigningCampId(null);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-[#172033]">Relief Camp Monitoring</h2>
-          <p className="text-xs text-[#5B6475]">System-wide read-only visibility across all shelters, capacity utilization, and assigned Camp Admins.</p>
+          <h2 className="text-lg font-bold text-[#172033]">Relief Camp Monitoring &amp; Ownership</h2>
+          <p className="text-xs text-[#5B6475]">System-wide visibility across shelters, capacity utilization, organization ownership, and assigned Camp Admins.</p>
         </div>
         <button
           type="button"
@@ -81,7 +99,7 @@ export function AdminCampsSection() {
         </button>
       </div>
 
-      <AdminBanner error={error} onDismiss={() => setError(null)} />
+      <AdminBanner error={error} success={success} onDismiss={() => { setError(null); setSuccess(null); }} />
 
       <div className="bg-white rounded-2xl border border-[#D8DEE8] p-4 flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-[200px]">
@@ -130,11 +148,22 @@ export function AdminCampsSection() {
                 {filteredCamps.map((c) => (
                   <tr key={c.shelter_id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <Home className="w-4 h-4 text-blue-600 shrink-0" />
-                        <div>
+                      <div className="flex items-start gap-2">
+                        <Home className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                        <div className="space-y-1">
                           <p className="font-bold text-[#172033]">{c.shelter_name}</p>
-                          <p className="text-[11px] text-[#5B6475]">{c.organization_name || 'Central Relief'}</p>
+                          <select
+                            aria-label={`Organization owner for ${c.shelter_name}`}
+                            disabled={assigningCampId === c.shelter_id}
+                            value={c.organization_id ?? ''}
+                            onChange={(e) => handleAssignOrganization(c, e.target.value)}
+                            className="h-7 px-2 rounded-lg border border-[#D8DEE8] bg-white text-[11px] font-medium text-[#172033]"
+                          >
+                            <option value="">Unassigned (Central)</option>
+                            {orgs.map((o) => (
+                              <option key={o.id} value={o.id}>{o.name}</option>
+                            ))}
+                          </select>
                         </div>
                       </div>
                     </td>

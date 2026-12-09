@@ -2,20 +2,30 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Organization\ApproveSupplyRequest;
+use App\Http\Requests\Organization\ReassignCampAdminRequest;
+use App\Http\Requests\Organization\RejectSupplyRequest;
+use App\Http\Requests\Organization\StoreCampAdminRequest;
+use App\Http\Requests\Organization\StoreOrgCampRequest;
+use App\Http\Requests\Organization\UpdateOrgCampRequest;
 use App\Models\CampInventory;
 use App\Models\DisasterEvent;
 use App\Models\Organization;
 use App\Models\Shelter;
 use App\Models\Resource;
+use App\Models\SupplyRequest;
+use App\Models\User;
 use App\Models\Volunteer;
 use App\Models\VolunteerActivityReport;
 use App\Models\VolunteerAssignment;
 use App\Models\VolunteerAttendance;
 use App\Models\Distribution;
 use App\Models\EmergencyRequest;
+use App\Services\SupplyRequestService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -111,6 +121,10 @@ class OrganizationController extends Controller
             abort(401, 'Unauthenticated.');
         }
 
+        if (!$user->isAdmin() && !$user->isOrganization()) {
+            abort(403, 'Organization or Administrator access required.');
+        }
+
         if ($user->isAdmin() && $request->filled('organization_id')) {
             return Organization::findOrFail((int) $request->query('organization_id'));
         }
@@ -132,13 +146,13 @@ class OrganizationController extends Controller
         $orgId = (int) $org->id;
 
         // 1. Shelters managed by this organization
-        $shelters = Shelter::with(['campAdmins:id,name,email,role,shelter_id,is_active'])
-            ->where('organization_id', $orgId)
-            ->get();
+        $shelters = Shelter::where('organization_id', $orgId)->get();
+        $sheltersById = $shelters->keyBy('shelter_id');
         $shelterIds = $shelters->pluck('shelter_id')->toArray();
 
         // 2. Resources owned by this organization
         $resources = Resource::where('organization_id', $orgId)->get();
+        $resourcesById = $resources->keyBy('resource_id');
         $resourceIds = $resources->pluck('resource_id')->toArray();
 
         // 3. Emergency Requests linked to this organization
@@ -150,23 +164,37 @@ class OrganizationController extends Controller
         });
         $allRequests = $requestsQuery->orderByDesc('created_at')->get();
 
-        // 4. Distributions linked to this organization
+        // 4. Volunteers in organization's operating area OR assigned to this organization
+        $volunteers = Volunteer::where(function ($q) use ($orgId, $org) {
+            $q->where('organization_id', $orgId);
+            if (!empty($org->area)) {
+                $q->orWhere('assigned_area', 'like', '%' . trim($org->area) . '%');
+            }
+        })->get();
+        $volunteersById = $volunteers->keyBy('volunteer_id');
+
+        foreach ($volunteers as $vol) {
+            if ($vol->shelter_id && $sheltersById->has($vol->shelter_id)) {
+                $vol->setRelation('shelter', $sheltersById->get($vol->shelter_id));
+            }
+        }
+
+        // 5. Distributions linked to this organization (attach already-loaded resources & volunteers without extra queries)
         $distributionsQuery = Distribution::query()->where(function ($q) use ($orgId, $resourceIds) {
             $q->where('organization_id', $orgId);
             if (!empty($resourceIds)) {
                 $q->orWhereIn('resource_id', $resourceIds);
             }
         });
-        $allDistributions = $distributionsQuery->with(['resource', 'volunteer'])->orderByDesc('distributed_at')->get();
-
-        // 5. Volunteers in organization's operating area OR assigned to this organization
-        $volunteers = Volunteer::with(['shelter:shelter_id,shelter_name,area', 'user:id,email,is_active'])
-            ->where(function ($q) use ($orgId, $org) {
-                $q->where('organization_id', $orgId);
-                if (!empty($org->area)) {
-                    $q->orWhere('assigned_area', 'like', '%' . trim($org->area) . '%');
-                }
-            })->get();
+        $allDistributions = $distributionsQuery->orderByDesc('distributed_at')->get();
+        foreach ($allDistributions as $dist) {
+            if ($dist->resource_id && $resourcesById->has($dist->resource_id)) {
+                $dist->setRelation('resource', $resourcesById->get($dist->resource_id));
+            }
+            if ($dist->distributed_by_volunteer_id && $volunteersById->has($dist->distributed_by_volunteer_id)) {
+                $dist->setRelation('volunteer', $volunteersById->get($dist->distributed_by_volunteer_id));
+            }
+        }
 
         // 6. Disaster Events linked to organization's SOS requests or operating area
         $eventIds = $allRequests->pluck('disaster_event_id')->filter()->unique()->values()->toArray();
@@ -195,6 +223,17 @@ class OrganizationController extends Controller
         $shelterSummary = $this->buildShelterSummary($shelters);
         $recentActivities = $this->buildRecentActivities($allRequests, $allDistributions, $volunteers);
 
+        $pendingSupplyRequestsCount = 0;
+        if (!empty($shelterIds)) {
+            try {
+                $pendingSupplyRequestsCount = SupplyRequest::whereIn('shelter_id', $shelterIds)
+                    ->whereRaw('UPPER(status) = ?', [SupplyRequestService::STATUS_PENDING_REVIEW])
+                    ->count();
+            } catch (\Illuminate\Database\QueryException) {
+                $pendingSupplyRequestsCount = 0;
+            }
+        }
+
         return response()->json([
             'organization' => [
                 'id' => $org->id,
@@ -204,7 +243,10 @@ class OrganizationController extends Controller
                 'registration_number' => $org->registration_number,
                 'status' => $org->status,
             ],
-            'statistics' => $this->buildMainStatistics($allRequests, $allDistributions, $volunteers, $resources),
+            'statistics' => array_merge(
+                $this->buildMainStatistics($allRequests, $allDistributions, $volunteers, $resources),
+                ['pending_supply_requests' => $pendingSupplyRequestsCount]
+            ),
             'inventory' => $this->buildInventorySummary($resources),
             'volunteers' => $this->buildVolunteerSummary($volunteers),
             'camps_and_shelters' => $shelterSummary,
@@ -227,17 +269,21 @@ class OrganizationController extends Controller
         $campShelterIds = [];
 
         if (!empty($shelterIds)) {
-            if (Schema::hasTable('camp_inventories')) {
+            try {
                 $campShelterIds = array_merge(
                     $campShelterIds,
                     DB::table('camp_inventories')->whereIn('shelter_id', $shelterIds)->pluck('shelter_id')->all()
                 );
+            } catch (\Illuminate\Database\QueryException) {
+                // Skip if camp_inventories table has not been migrated in an isolated test schema
             }
-            if (Schema::hasTable('camp_daily_reports')) {
+            try {
                 $campShelterIds = array_merge(
                     $campShelterIds,
                     DB::table('camp_daily_reports')->whereIn('shelter_id', $shelterIds)->pluck('shelter_id')->all()
                 );
+            } catch (\Illuminate\Database\QueryException) {
+                // Skip optional camp_daily_reports lookup when table is absent
             }
         }
         $campShelterIdMap = array_flip(array_map('intval', array_unique($campShelterIds)));
@@ -529,6 +575,10 @@ class OrganizationController extends Controller
         $org = $this->resolveOrganization($request);
         $volunteer = Volunteer::findOrFail($id);
 
+        if ($volunteer->organization_id !== null && (int) $volunteer->organization_id !== (int) $org->id) {
+            return response()->json(['message' => 'This volunteer belongs to a different organization.'], 403);
+        }
+
         $validated = $request->validate([
             'activity' => 'required|string|max:255',
             'status' => 'required|in:assigned,on_duty,completed,available',
@@ -561,6 +611,11 @@ class OrganizationController extends Controller
             'unit' => 'nullable|string|max:20',
             'warehouse_location' => 'required|string|max:100',
         ]);
+
+        $resource = Resource::findOrFail((int) $validated['resource_id']);
+        if ((int) $resource->organization_id !== (int) $org->id) {
+            return response()->json(['message' => 'Resource does not belong to your organization.'], 403);
+        }
 
         $validated['organization_id'] = $org->id;
         $validated['last_updated'] = now();
@@ -919,6 +974,11 @@ class OrganizationController extends Controller
             'notes' => 'nullable|string|max:500',
         ]);
 
+        $resource = Resource::findOrFail((int) $validated['resource_id']);
+        if ((int) $resource->organization_id !== (int) $org->id) {
+            return response()->json(['message' => 'Resource does not belong to your organization.'], 403);
+        }
+
         $validated['organization_id'] = $org->id;
         $validated['distributed_at'] = now();
 
@@ -995,5 +1055,459 @@ class OrganizationController extends Controller
             'request' => $emergencyRequest,
             'data' => $emergencyRequest,
         ], 201);
+    }
+
+    /**
+     * List camp supply requests belonging strictly to the authenticated Organization Admin's camps.
+     */
+    public function supplyRequests(Request $request, SupplyRequestService $supplyService): JsonResponse
+    {
+        $org = $this->resolveOrganization($request);
+        $status = $request->filled('status') ? (string) $request->query('status') : null;
+        $shelterId = $request->filled('shelter_id') ? (int) $request->query('shelter_id') : null;
+
+        $payload = $supplyService->listForOrganization($org, $status, $shelterId);
+
+        return response()->json([
+            'organization' => [
+                'id' => $org->id,
+                'name' => $org->name,
+            ],
+            'summary' => $payload['summary'],
+            'supply_requests' => $payload['supply_requests'],
+        ]);
+    }
+
+    /**
+     * View details of a single camp supply request owned by the authenticated Organization Admin.
+     */
+    public function showSupplyRequest(Request $request, int $id, SupplyRequestService $supplyService): JsonResponse
+    {
+        $sr = SupplyRequest::with(['shelter', 'items.resource', 'requester', 'reviewer'])->find($id);
+        if (! $sr) {
+            return response()->json(['message' => 'Supply request not found.'], 404);
+        }
+
+        if (! Gate::forUser($request->user())->allows('view', $sr)) {
+            return response()->json(['message' => 'This supply request does not belong to your organization.'], 403);
+        }
+
+        return response()->json([
+            'supply_request' => $supplyService->formatSupplyRequest($sr),
+        ]);
+    }
+
+    /**
+     * Approve a PENDING_REVIEW camp supply request for the authenticated Organization Admin.
+     */
+    public function approveSupplyRequest(
+        ApproveSupplyRequest $request,
+        int $id,
+        SupplyRequestService $supplyService
+    ): JsonResponse {
+        $sr = SupplyRequest::with(['shelter', 'items.resource'])->find($id);
+        if (! $sr) {
+            return response()->json(['message' => 'Supply request not found.'], 404);
+        }
+
+        if (! Gate::forUser($request->user())->allows('approve', $sr)) {
+            return response()->json(['message' => 'This supply request does not belong to your organization.'], 403);
+        }
+
+        try {
+            $updated = $supplyService->approve(
+                $sr,
+                $request->user(),
+                $request->validated('items', []) ?? []
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'message' => "Supply request #{$updated->id} approved and ready for fulfillment.",
+            'supply_request' => $supplyService->formatSupplyRequest($updated),
+        ]);
+    }
+
+    /**
+     * Reject a PENDING_REVIEW camp supply request with an audit reason.
+     */
+    public function rejectSupplyRequest(
+        RejectSupplyRequest $request,
+        int $id,
+        SupplyRequestService $supplyService
+    ): JsonResponse {
+        $sr = SupplyRequest::with(['shelter', 'items.resource'])->find($id);
+        if (! $sr) {
+            return response()->json(['message' => 'Supply request not found.'], 404);
+        }
+
+        if (! Gate::forUser($request->user())->allows('reject', $sr)) {
+            return response()->json(['message' => 'This supply request does not belong to your organization.'], 403);
+        }
+
+        try {
+            $updated = $supplyService->reject(
+                $sr,
+                $request->user(),
+                (string) $request->validated('rejection_reason')
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'message' => "Supply request #{$updated->id} rejected.",
+            'supply_request' => $supplyService->formatSupplyRequest($updated),
+        ]);
+    }
+
+    /**
+     * Fulfill an APPROVED camp supply request atomically and increment camp_inventories.
+     */
+    public function fulfillSupplyRequest(
+        Request $request,
+        int $id,
+        SupplyRequestService $supplyService
+    ): JsonResponse {
+        $sr = SupplyRequest::with(['shelter', 'items.resource'])->find($id);
+        if (! $sr) {
+            return response()->json(['message' => 'Supply request not found.'], 404);
+        }
+
+        if (! Gate::forUser($request->user())->allows('fulfill', $sr)) {
+            return response()->json(['message' => 'This supply request does not belong to your organization.'], 403);
+        }
+
+        try {
+            $updated = $supplyService->fulfill($sr, $request->user());
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'message' => "Supply request #{$updated->id} fulfilled and camp inventory updated.",
+            'supply_request' => $supplyService->formatSupplyRequest($updated),
+        ]);
+    }
+
+    /**
+     * List relief camps owned strictly by the authenticated Organization Admin with assigned Camp Admins.
+     */
+    public function camps(Request $request): JsonResponse
+    {
+        $org = $this->resolveOrganization($request);
+        $shelters = Shelter::with(['campAdmins:id,name,email,role,is_active,organization_id,shelter_id,created_at'])
+            ->where('organization_id', $org->id)
+            ->orderBy('shelter_id')
+            ->get();
+
+        $shelterIds = $shelters->pluck('shelter_id')->all();
+        $sosCounts = $shelterIds !== []
+            ? EmergencyRequest::whereIn('shelter_id', $shelterIds)
+                ->whereNotIn('request_type', ['shelter_expansion', 'new_shelter_request'])
+                ->whereNotIn('status', ['resolved', 'fulfilled', 'completed', 'rejected', 'cancelled'])
+                ->select('shelter_id', DB::raw('COUNT(*) as cnt'))
+                ->groupBy('shelter_id')
+                ->pluck('cnt', 'shelter_id')
+            : collect();
+
+        $volCounts = $shelterIds !== []
+            ? Volunteer::whereIn('shelter_id', $shelterIds)
+                ->select('shelter_id', DB::raw('COUNT(*) as cnt'))
+                ->groupBy('shelter_id')
+                ->pluck('cnt', 'shelter_id')
+            : collect();
+
+        $formatted = $shelters->map(fn (Shelter $s) => $this->formatOrgCampPayload(
+            $s,
+            (int) ($sosCounts[$s->shelter_id] ?? 0),
+            (int) ($volCounts[$s->shelter_id] ?? 0)
+        ))->values();
+
+        return response()->json([
+            'organization' => ['id' => $org->id, 'name' => $org->name],
+            'camps' => $formatted,
+        ]);
+    }
+
+    /**
+     * Create a new relief camp owned by the authenticated Organization Admin.
+     */
+    public function storeCamp(StoreOrgCampRequest $request): JsonResponse
+    {
+        $org = $this->resolveOrganization($request);
+        $validated = $request->validated();
+
+        $capacity = (int) $validated['capacity'];
+        $occupancy = (int) ($validated['current_occupancy'] ?? 0);
+        $status = $validated['status'] ?? ($occupancy >= $capacity ? 'FULL' : 'OPEN');
+
+        $camp = Shelter::create([
+            'shelter_name' => trim((string) $validated['shelter_name']),
+            'camp_type' => $validated['camp_type'] ?? 'relief_camp',
+            'area' => trim((string) $validated['area']),
+            'address' => isset($validated['address']) ? trim((string) $validated['address']) : null,
+            'latitude' => $validated['latitude'] ?? null,
+            'longitude' => $validated['longitude'] ?? null,
+            'capacity' => $capacity,
+            'current_occupancy' => $occupancy,
+            'status' => $status,
+            'has_food' => (bool) ($validated['has_food'] ?? true),
+            'has_water' => (bool) ($validated['has_water'] ?? true),
+            'has_medical' => (bool) ($validated['has_medical'] ?? false),
+            'contact_person' => isset($validated['contact_person']) ? trim((string) $validated['contact_person']) : null,
+            'contact_phone' => isset($validated['contact_phone']) ? trim((string) $validated['contact_phone']) : null,
+            'organization_id' => $org->id,
+        ]);
+
+        return response()->json([
+            'message' => "Relief camp '{$camp->shelter_name}' created successfully.",
+            'camp' => $this->formatOrgCampPayload($camp->fresh('campAdmins'), 0, 0),
+        ], 201);
+    }
+
+    /**
+     * Update an organization-owned relief camp (strictly enforcing ShelterPolicy ownership).
+     */
+    public function updateCamp(UpdateOrgCampRequest $request, int $id): JsonResponse
+    {
+        $shelter = Shelter::with('campAdmins')->where('shelter_id', $id)->first();
+        if (! $shelter) {
+            return response()->json(['message' => 'Relief camp not found.'], 404);
+        }
+
+        if (! Gate::forUser($request->user())->allows('update', $shelter)) {
+            return response()->json(['message' => 'This relief camp does not belong to your organization.'], 403);
+        }
+
+        $validated = $request->validated();
+        $effectiveCapacity = (int) ($validated['capacity'] ?? $shelter->capacity);
+        $effectiveOccupancy = (int) ($validated['current_occupancy'] ?? $shelter->current_occupancy);
+
+        if ($effectiveOccupancy > $effectiveCapacity) {
+            return response()->json([
+                'message' => "Current occupancy ({$effectiveOccupancy}) cannot exceed capacity ({$effectiveCapacity}).",
+                'errors' => ['current_occupancy' => ["Occupancy cannot exceed capacity ({$effectiveCapacity})."]],
+            ], 422);
+        }
+
+        $nextStatus = $validated['status'] ?? $shelter->status;
+        if (! isset($validated['status']) && $shelter->status !== 'CLOSED') {
+            $nextStatus = $effectiveOccupancy >= $effectiveCapacity ? 'FULL' : 'OPEN';
+        }
+
+        $updates = $validated;
+        $updates['status'] = $nextStatus;
+        unset($updates['organization_id']);
+        $shelter->update($updates);
+
+        return response()->json([
+            'message' => "Relief camp '{$shelter->shelter_name}' updated.",
+            'camp' => $this->formatOrgCampPayload($shelter->fresh('campAdmins')),
+        ]);
+    }
+
+    /**
+     * List Camp Admin (camp_head / camp_admin) accounts assigned to camps owned by this organization.
+     */
+    public function campAdmins(Request $request): JsonResponse
+    {
+        $org = $this->resolveOrganization($request);
+        $orgId = (int) $org->id;
+
+        $admins = User::with('shelter:shelter_id,shelter_name,area,organization_id')
+            ->whereIn('role', ['camp_head', 'camp_admin'])
+            ->where(function ($q) use ($orgId) {
+                $q->whereHas('shelter', fn ($sq) => $sq->where('organization_id', $orgId))
+                    ->orWhere(fn ($sq) => $sq->where('organization_id', $orgId)->whereNull('shelter_id'));
+            })
+            ->orderBy('shelter_id')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (User $u) => $this->formatOrgCampAdminPayload($u))
+            ->values();
+
+        $camps = Shelter::where('organization_id', $orgId)
+            ->orderBy('shelter_id')
+            ->get(['shelter_id', 'shelter_name', 'area', 'status', 'capacity', 'current_occupancy']);
+
+        return response()->json([
+            'organization' => ['id' => $org->id, 'name' => $org->name],
+            'camp_admins' => $admins,
+            'camps' => $camps,
+        ]);
+    }
+
+    /**
+     * Create an independent Camp Admin account strictly bound to an organization-owned camp.
+     */
+    public function storeCampAdmin(StoreCampAdminRequest $request): JsonResponse
+    {
+        $org = $this->resolveOrganization($request);
+        $validated = $request->validated();
+
+        $shelter = Shelter::where('shelter_id', (int) $validated['shelter_id'])->first();
+        if (! $shelter) {
+            return response()->json(['message' => 'Relief camp not found.'], 404);
+        }
+
+        if (! Gate::forUser($request->user())->allows('assignCampAdmin', $shelter)) {
+            return response()->json(['message' => 'You can only assign Camp Admins to relief camps owned by your organization.'], 403);
+        }
+
+        $campAdmin = User::create([
+            'name' => trim((string) $validated['name']),
+            'email' => $validated['email'],
+            'password' => $validated['password'],
+            'role' => $validated['role'] ?? 'camp_admin',
+            'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : true,
+            'organization_id' => $org->id,
+            'shelter_id' => $shelter->shelter_id,
+        ]);
+
+        return response()->json([
+            'message' => "Camp Admin '{$campAdmin->name}' created and assigned to {$shelter->shelter_name}.",
+            'camp_admin' => $this->formatOrgCampAdminPayload($campAdmin->fresh('shelter')),
+        ], 201);
+    }
+
+    /**
+     * Assign or reassign an organization-owned Camp Admin account to an organization-owned camp.
+     */
+    public function assignCampAdminShelter(ReassignCampAdminRequest $request, int $id): JsonResponse
+    {
+        $org = $this->resolveOrganization($request);
+        $target = User::with('shelter')->find($id);
+
+        if (! $target) {
+            return response()->json(['message' => 'Camp Admin account not found.'], 404);
+        }
+
+        if (! $target->isCampAdmin()) {
+            return response()->json(['message' => 'Target user is not a Camp Admin account.'], 422);
+        }
+
+        if (! $this->campAdminBelongsToOrg($target, (int) $org->id)) {
+            return response()->json(['message' => 'This Camp Admin account does not belong to your organization.'], 403);
+        }
+
+        $shelter = Shelter::where('shelter_id', (int) $request->validated('shelter_id'))->first();
+        if (! $shelter) {
+            return response()->json(['message' => 'Relief camp not found.'], 404);
+        }
+
+        if (! Gate::forUser($request->user())->allows('assignCampAdmin', $shelter)) {
+            return response()->json(['message' => 'You can only assign Camp Admins to relief camps owned by your organization.'], 403);
+        }
+
+        $target->update([
+            'shelter_id' => $shelter->shelter_id,
+            'organization_id' => $org->id,
+        ]);
+
+        return response()->json([
+            'message' => "Assigned {$target->name} to {$shelter->shelter_name}.",
+            'camp_admin' => $this->formatOrgCampAdminPayload($target->fresh('shelter')),
+        ]);
+    }
+
+    /**
+     * Activate or deactivate an organization-owned Camp Admin account (revoking active tokens on deactivation).
+     */
+    public function updateCampAdminStatus(Request $request, int $id): JsonResponse
+    {
+        $org = $this->resolveOrganization($request);
+        $target = User::with('shelter')->find($id);
+
+        if (! $target) {
+            return response()->json(['message' => 'Camp Admin account not found.'], 404);
+        }
+
+        if (! $target->isCampAdmin()) {
+            return response()->json(['message' => 'Target user is not a Camp Admin account.'], 422);
+        }
+
+        if (! $this->campAdminBelongsToOrg($target, (int) $org->id)) {
+            return response()->json(['message' => 'This Camp Admin account does not belong to your organization.'], 403);
+        }
+
+        $validated = $request->validate([
+            'is_active' => ['required', 'boolean'],
+        ]);
+
+        $target->update(['is_active' => (bool) $validated['is_active']]);
+        if (! $validated['is_active']) {
+            $target->tokens()->delete();
+        }
+
+        $state = $validated['is_active'] ? 'activated' : 'deactivated';
+
+        return response()->json([
+            'message' => "Camp Admin '{$target->name}' {$state}.",
+            'camp_admin' => $this->formatOrgCampAdminPayload($target->fresh('shelter')),
+        ]);
+    }
+
+    private function campAdminBelongsToOrg(User $target, int $orgId): bool
+    {
+        if ($target->shelter_id !== null) {
+            return (int) ($target->shelter?->organization_id ?? 0) === $orgId;
+        }
+
+        return (int) ($target->organization_id ?? 0) === $orgId;
+    }
+
+    private function formatOrgCampPayload(Shelter $s, int $activeSosCount = 0, int $volunteersCount = 0): array
+    {
+        $cap = max(1, (int) $s->capacity);
+        $occ = (int) $s->current_occupancy;
+
+        return [
+            'shelter_id' => (int) $s->shelter_id,
+            'shelter_name' => $s->shelter_name,
+            'camp_type' => $s->camp_type ?? 'shelter',
+            'area' => $s->area,
+            'address' => $s->address,
+            'latitude' => $s->latitude !== null ? (float) $s->latitude : null,
+            'longitude' => $s->longitude !== null ? (float) $s->longitude : null,
+            'capacity' => (int) $s->capacity,
+            'current_occupancy' => $occ,
+            'available_capacity' => max(0, (int) $s->capacity - $occ),
+            'occupancy_percent' => min(100, (int) round(($occ / $cap) * 100)),
+            'status' => $s->status,
+            'has_food' => (bool) ($s->has_food ?? true),
+            'has_water' => (bool) ($s->has_water ?? true),
+            'has_medical' => (bool) ($s->has_medical ?? false),
+            'contact_person' => $s->contact_person,
+            'contact_phone' => $s->contact_phone,
+            'organization_id' => $s->organization_id !== null ? (int) $s->organization_id : null,
+            'active_sos_count' => $activeSosCount,
+            'volunteers_count' => $volunteersCount,
+            'camp_admins' => $s->campAdmins->map(fn (User $ca) => [
+                'id' => (int) $ca->id,
+                'name' => $ca->name,
+                'email' => $ca->email,
+                'role' => $ca->role,
+                'is_active' => $ca->is_active !== false,
+            ])->values()->all(),
+        ];
+    }
+
+    private function formatOrgCampAdminPayload(User $u): array
+    {
+        return [
+            'id' => (int) $u->id,
+            'name' => $u->name,
+            'email' => $u->email,
+            'role' => $u->role,
+            'is_active' => $u->is_active !== false,
+            'organization_id' => $u->organization_id !== null ? (int) $u->organization_id : null,
+            'shelter_id' => $u->shelter_id !== null ? (int) $u->shelter_id : null,
+            'shelter_name' => $u->shelter?->shelter_name,
+            'shelter_area' => $u->shelter?->area,
+            'created_at' => $u->created_at?->toIso8601String(),
+        ];
     }
 }

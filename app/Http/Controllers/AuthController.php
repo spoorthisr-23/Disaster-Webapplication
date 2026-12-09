@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Hash;
 class AuthController extends Controller
 {
     /**
-     * Authenticate Admin or Organization user and issue Bearer token.
+     * Authenticate registered web portal users across roles and issue a Sanctum Bearer token.
      */
     public function login(Request $request): JsonResponse
     {
@@ -20,7 +20,10 @@ class AuthController extends Controller
             'password' => 'required|string',
         ]);
 
-        $user = User::with(['organization', 'shelter'])->where('email', $validated['email'])->first();
+        $email = strtolower(trim((string) $validated['email']));
+        $user = User::with(['organization', 'shelter', 'volunteer'])
+            ->whereRaw('LOWER(email) = ?', [$email])
+            ->first();
 
         if (!$user || !Hash::check($validated['password'], $user->password)) {
             return response()->json([
@@ -34,37 +37,58 @@ class AuthController extends Controller
             ], 403);
         }
 
-        // Web portal allows admins and organizations
+        $volunteer = $user->volunteer ?? ($user->isVolunteer() ? $user->resolveVolunteer() : null);
         $token = $user->createToken('auth-session-token')->plainTextToken;
 
         return response()->json([
             'message' => 'Login successful.',
             'token' => $token,
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'organization_id' => $user->organization_id,
-                'shelter_id' => $user->shelter_id,
-                'volunteer_id' => $user->volunteer_id,
-                'organization' => $user->organization,
-                'shelter' => $user->shelter,
-            ],
+            'redirect_to' => $this->resolveRedirectPath($user),
+            'user' => $this->formatAuthenticatedUser($user, $volunteer),
         ]);
     }
 
     /**
-     * Get the authenticated user profile and organization details.
+     * Get the authenticated user profile and role-scoped context.
      */
     public function me(Request $request): JsonResponse
     {
         $user = $request->user();
-        $user->load(['organization', 'shelter']);
+        $user->load(['organization', 'shelter', 'volunteer']);
+        $volunteer = $user->volunteer ?? ($user->isVolunteer() ? $user->resolveVolunteer() : null);
 
         return response()->json([
-            'user' => $user,
+            'redirect_to' => $this->resolveRedirectPath($user),
+            'user' => $this->formatAuthenticatedUser($user, $volunteer),
         ]);
+    }
+
+    private function formatAuthenticatedUser(User $user, mixed $volunteer = null): array
+    {
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'role' => $user->role,
+            'organization_id' => $user->organization_id,
+            'shelter_id' => $user->shelter_id,
+            'volunteer_id' => $user->volunteer_id ?? $volunteer?->volunteer_id,
+            'volunteer_code' => $volunteer?->volunteer_code,
+            'organization' => $user->organization,
+            'shelter' => $user->shelter,
+            'volunteer' => $volunteer,
+        ];
+    }
+
+    private function resolveRedirectPath(User $user): string
+    {
+        return match (strtolower((string) $user->role)) {
+            'admin' => '/admin',
+            'organization' => '/organization',
+            'camp_head', 'camp_admin' => '/camp-admin',
+            'volunteer' => '/volunteer',
+            default => '/',
+        };
     }
 
     /**

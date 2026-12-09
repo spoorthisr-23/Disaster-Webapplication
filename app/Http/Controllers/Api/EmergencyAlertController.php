@@ -148,7 +148,7 @@ class EmergencyAlertController extends Controller
     }
 
     /**
-     * Authenticated list of emergency alerts/requests for volunteers, org admins, and admins.
+     * Authenticated list of emergency alerts/requests scoped to the caller's role, organization, or camp.
      */
     public function index(Request $request): JsonResponse
     {
@@ -156,11 +156,30 @@ class EmergencyAlertController extends Controller
         $query = EmergencyRequest::with(['assignedVolunteer', 'disasterEvent', 'shelter'])
             ->orderByDesc('id');
 
-        if ($user && $user->isOrganization() && $user->organization_id) {
-            $query->where(function ($q) use ($user) {
-                $q->where('organization_id', $user->organization_id)
-                    ->orWhereNull('organization_id');
+        if ($user->isAdmin()) {
+            // System-wide visibility for Main Admin
+        } elseif ($user->isOrganization()) {
+            if (!$user->organization_id) {
+                return $this->errorResponse('No organization is linked to this account.', 403);
+            }
+            $orgId = (int) $user->organization_id;
+            $query->where(function ($q) use ($orgId) {
+                $q->where('organization_id', $orgId)
+                    ->orWhereHas('shelter', fn ($sq) => $sq->where('organization_id', $orgId));
             });
+        } elseif ($user->isCampAdmin()) {
+            if (!$user->shelter_id) {
+                return $this->errorResponse('No relief camp is linked to this Camp Admin account.', 403);
+            }
+            $query->where('shelter_id', (int) $user->shelter_id);
+        } elseif ($user->isVolunteer()) {
+            $volunteer = $user->resolveVolunteer();
+            if (!$volunteer) {
+                return $this->errorResponse('Volunteer profile not found.', 404);
+            }
+            $query->where('assigned_volunteer_id', (int) $volunteer->volunteer_id);
+        } else {
+            return $this->errorResponse('Unauthorized role.', 403);
         }
 
         if ($request->filled('status')) {
@@ -179,34 +198,39 @@ class EmergencyAlertController extends Controller
     }
 
     /**
-     * Authenticated alert details including status timeline.
+     * Authenticated alert details including status timeline (role & tenant scoped).
      */
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
         $alert = EmergencyRequest::with(['assignedVolunteer', 'statusHistories', 'disasterEvent', 'shelter'])->find($id);
         if (!$alert) {
             return $this->errorResponse('Emergency alert not found.', 404);
         }
 
+        if (!$this->canAccessAlert($request->user(), $alert)) {
+            return $this->errorResponse('You are not authorized to access this emergency alert.', 403);
+        }
+
         return $this->successResponse($this->formatAuthenticatedAlert($alert, true), 'Emergency alert retrieved.');
     }
 
     /**
-     * Authenticated emergency request status update with transition validation and audit log.
+     * Authenticated emergency request status update with transition validation, tenant isolation, and audit log.
      */
     public function updateStatus(UpdateEmergencyAlertStatusRequest $request, int $id): JsonResponse
     {
         $user = $request->user();
-        $alert = EmergencyRequest::find($id);
+        $alert = EmergencyRequest::with('shelter')->find($id);
         if (!$alert) {
             return $this->errorResponse('Emergency alert not found.', 404);
         }
 
-        if ($user->isVolunteer()) {
-            $volunteer = $user->volunteer;
-            if (!$volunteer || (int) $alert->assigned_volunteer_id !== (int) $volunteer->volunteer_id) {
-                return $this->errorResponse('Volunteers can only update alerts assigned to them.', 403);
-            }
+        if (!$this->canAccessAlert($user, $alert)) {
+            $msg = $user->isVolunteer()
+                ? 'Volunteers can only update alerts assigned to them.'
+                : 'You are not authorized to update this emergency alert.';
+
+            return $this->errorResponse($msg, 403);
         }
 
         try {
@@ -224,6 +248,43 @@ class EmergencyAlertController extends Controller
             $this->formatAuthenticatedAlert($updated, true),
             'Emergency alert status updated.'
         );
+    }
+
+    private function canAccessAlert($user, EmergencyRequest $alert): bool
+    {
+        if (!$user || $user->is_active === false) {
+            return false;
+        }
+
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        $alert->loadMissing('shelter');
+
+        if ($user->isOrganization()) {
+            if (!$user->organization_id) {
+                return false;
+            }
+            $orgId = (int) $user->organization_id;
+
+            return (int) ($alert->organization_id ?? 0) === $orgId
+                || (int) ($alert->shelter?->organization_id ?? 0) === $orgId;
+        }
+
+        if ($user->isCampAdmin()) {
+            return $user->shelter_id !== null
+                && (int) $alert->shelter_id === (int) $user->shelter_id;
+        }
+
+        if ($user->isVolunteer()) {
+            $volunteer = $user->resolveVolunteer();
+
+            return $volunteer !== null
+                && (int) $alert->assigned_volunteer_id === (int) $volunteer->volunteer_id;
+        }
+
+        return false;
     }
 
     private function handlePublicSosSubmission(array $validated, string $ip, string $initialStatus): JsonResponse
