@@ -115,6 +115,8 @@ export const api = {
   adminUpdateSosRequest: (id, data) =>
     request(`/admin/sos-requests/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   adminRescueCoordination: () => request('/admin/rescue-coordination'),
+  adminNearbyVolunteers: (sosId, params = '') =>
+    request(`/admin/sos-requests/${sosId}/nearby-volunteers${params}`),
   adminAssignRescueVolunteer: (data) =>
     request('/admin/rescue-coordination/assign', { method: 'POST', body: JSON.stringify(data) }),
   adminCamps: (params = '') => request(`/admin/camps${params}`),
@@ -148,6 +150,10 @@ export const api = {
   campAdminStoreSupplyRequest: (data) =>
     request('/camp-admin/supply-requests', { method: 'POST', body: JSON.stringify(data) }),
   campAdminSosRequests: (params = '') => request(`/camp-admin/sos-requests${params}`),
+  campAdminNearbyVolunteers: (sosId, params = '') =>
+    request(`/camp-admin/sos-requests/${sosId}/nearby-volunteers${params}`),
+  campAdminAssignVolunteer: (sosId, data) =>
+    request(`/camp-admin/sos-requests/${sosId}/assign-volunteer`, { method: 'POST', body: JSON.stringify(data) }),
   campAdminUpdateSosStatus: (id, data) =>
     request(`/camp-admin/sos-requests/${id}/status`, { method: 'PATCH', body: JSON.stringify(data) }),
   campAdminNotifications: (params = '') => request(`/camp-admin/notifications${params}`),

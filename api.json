@@ -1522,6 +1522,278 @@
                 }
             }
         },
+        "/admin/sos-requests/{id}/nearby-volunteers": {
+            "get": {
+                "operationId": "admin.nearbyVolunteersForSos",
+                "summary": "Identify eligible nearby volunteers for a specific SOS request",
+                "tags": [
+                    "Admin"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "emergency_request_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "lat",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": -90,
+                            "maximum": 90
+                        }
+                    },
+                    {
+                        "name": "lng",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": -180,
+                            "maximum": 180
+                        }
+                    },
+                    {
+                        "name": "radius_km",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 500
+                        }
+                    },
+                    {
+                        "name": "freshness_minutes",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 1440
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    },
+                    {
+                        "name": "skill",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "maxLength": 100
+                        }
+                    },
+                    {
+                        "name": "organization_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "shelter_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "target": {
+                                            "type": "object",
+                                            "properties": {
+                                                "emergency_request_id": {
+                                                    "type": "string"
+                                                },
+                                                "tracking_code": {
+                                                    "type": "string"
+                                                },
+                                                "emergency_type": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "enum": [
+                                                        "SOS",
+                                                        null
+                                                    ]
+                                                },
+                                                "priority": {
+                                                    "type": "string"
+                                                },
+                                                "latitude": {
+                                                    "type": "number"
+                                                },
+                                                "longitude": {
+                                                    "type": "number"
+                                                },
+                                                "location_name": {
+                                                    "type": "string"
+                                                },
+                                                "shelter_id": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "camp_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "emergency_request_id",
+                                                "tracking_code",
+                                                "emergency_type",
+                                                "priority",
+                                                "latitude",
+                                                "longitude",
+                                                "location_name",
+                                                "shelter_id",
+                                                "camp_name"
+                                            ]
+                                        },
+                                        "criteria": {
+                                            "type": "object",
+                                            "properties": {
+                                                "radius_km": {},
+                                                "freshness_minutes": {},
+                                                "cutoff_at": {
+                                                    "type": "string"
+                                                },
+                                                "skill_filter": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "total_candidates_checked": {
+                                                    "type": "integer"
+                                                },
+                                                "excluded_unavailable": {
+                                                    "type": "integer"
+                                                },
+                                                "excluded_missing_coordinates": {
+                                                    "type": "integer"
+                                                },
+                                                "excluded_outdated_without_camp": {
+                                                    "type": "integer"
+                                                },
+                                                "excluded_outside_radius": {
+                                                    "type": "integer"
+                                                },
+                                                "returned_count": {
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "radius_km",
+                                                "freshness_minutes",
+                                                "cutoff_at",
+                                                "skill_filter",
+                                                "total_candidates_checked",
+                                                "excluded_unavailable",
+                                                "excluded_missing_coordinates",
+                                                "excluded_outdated_without_camp",
+                                                "excluded_outside_radius",
+                                                "returned_count"
+                                            ]
+                                        },
+                                        "recommended_volunteer": {},
+                                        "volunteers": {
+                                            "type": "array",
+                                            "items": {}
+                                        }
+                                    },
+                                    "required": [
+                                        "target",
+                                        "criteria",
+                                        "recommended_volunteer",
+                                        "volunteers"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Emergency request not found."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
         "/admin/sos-requests/{id}": {
             "get": {
                 "operationId": "admin.showSosRequest",
@@ -3009,6 +3281,16 @@
                                                             "type": "null"
                                                         }
                                                     ]
+                                                },
+                                                "shelter": {
+                                                    "anyOf": [
+                                                        {
+                                                            "$ref": "#/components/schemas/Shelter"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
                                                 }
                                             },
                                             "required": [
@@ -3019,7 +3301,8 @@
                                                 "organization_id",
                                                 "shelter_id",
                                                 "volunteer_id",
-                                                "organization"
+                                                "organization",
+                                                "shelter"
                                             ]
                                         }
                                     },
@@ -3292,8 +3575,7 @@
                                                     "minimum": 0
                                                 },
                                                 "unread_notifications_count": {
-                                                    "type": "integer",
-                                                    "minimum": 0
+                                                    "type": "string"
                                                 }
                                             },
                                             "required": [
@@ -6251,10 +6533,7 @@
                                         "sos_requests": {
                                             "type": "array",
                                             "items": {
-                                                "type": [
-                                                    "object",
-                                                    "null"
-                                                ],
+                                                "type": "object",
                                                 "properties": {
                                                     "id": {
                                                         "type": "integer"
@@ -6318,7 +6597,7 @@
                                                         "type": "object",
                                                         "properties": {
                                                             "shelter_id": {
-                                                                "type": "integer"
+                                                                "type": "string"
                                                             },
                                                             "shelter_name": {
                                                                 "type": "string"
@@ -6476,8 +6755,7 @@
                                             }
                                         },
                                         "unread_notifications_count": {
-                                            "type": "integer",
-                                            "minimum": 0
+                                            "type": "string"
                                         },
                                         "recommendations": {
                                             "type": "array",
@@ -6491,6 +6769,989 @@
                                         "sos_requests",
                                         "unread_notifications_count",
                                         "recommendations"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/camp-admin/sos-requests/{id}/nearby-volunteers": {
+            "get": {
+                "operationId": "campAdmin.nearbyVolunteersForSos",
+                "summary": "Identify eligible nearby volunteers for an SOS request belonging strictly to this camp",
+                "tags": [
+                    "CampAdmin"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "emergency_request_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "lat",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": -90,
+                            "maximum": 90
+                        }
+                    },
+                    {
+                        "name": "lng",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": -180,
+                            "maximum": 180
+                        }
+                    },
+                    {
+                        "name": "radius_km",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 500
+                        }
+                    },
+                    {
+                        "name": "freshness_minutes",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 1440
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    },
+                    {
+                        "name": "skill",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "maxLength": 100
+                        }
+                    },
+                    {
+                        "name": "organization_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "shelter_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "camp": {
+                                            "type": "object",
+                                            "properties": {
+                                                "shelter_id": {
+                                                    "type": "integer"
+                                                },
+                                                "shelter_name": {
+                                                    "type": "string"
+                                                },
+                                                "camp_type": {
+                                                    "type": "string"
+                                                },
+                                                "area": {
+                                                    "type": "string"
+                                                },
+                                                "address": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "latitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "longitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "capacity": {
+                                                    "type": "integer"
+                                                },
+                                                "current_occupancy": {
+                                                    "type": "integer"
+                                                },
+                                                "available_capacity": {},
+                                                "occupancy_percent": {},
+                                                "status": {
+                                                    "type": "string"
+                                                },
+                                                "has_food": {
+                                                    "type": "boolean"
+                                                },
+                                                "has_water": {
+                                                    "type": "boolean"
+                                                },
+                                                "has_medical": {
+                                                    "type": "boolean"
+                                                },
+                                                "contact_person": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "contact_phone": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "organization_id": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "organization_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "shelter_id",
+                                                "shelter_name",
+                                                "camp_type",
+                                                "area",
+                                                "address",
+                                                "latitude",
+                                                "longitude",
+                                                "capacity",
+                                                "current_occupancy",
+                                                "available_capacity",
+                                                "occupancy_percent",
+                                                "status",
+                                                "has_food",
+                                                "has_water",
+                                                "has_medical",
+                                                "contact_person",
+                                                "contact_phone",
+                                                "organization_id",
+                                                "organization_name"
+                                            ]
+                                        },
+                                        "sos_request": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "tracking_code": {
+                                                    "type": "string"
+                                                },
+                                                "request_number": {
+                                                    "type": "string"
+                                                },
+                                                "requester_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "requester_phone": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "emergency_type": {
+                                                    "type": "string"
+                                                },
+                                                "disaster_type": {
+                                                    "type": "string"
+                                                },
+                                                "request_type": {
+                                                    "type": "string"
+                                                },
+                                                "description": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "latitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "longitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "location_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "required_resources": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                },
+                                                "associated_camp": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "shelter_id": {
+                                                            "type": "string"
+                                                        },
+                                                        "shelter_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "area": {
+                                                            "type": "string"
+                                                        },
+                                                        "status": {
+                                                            "type": "string"
+                                                        },
+                                                        "distance_km": {
+                                                            "type": "number"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "shelter_id",
+                                                        "shelter_name",
+                                                        "area",
+                                                        "status",
+                                                        "distance_km"
+                                                    ]
+                                                },
+                                                "distance_km": {
+                                                    "type": "number"
+                                                },
+                                                "priority": {
+                                                    "type": "string"
+                                                },
+                                                "severity": {
+                                                    "type": "string"
+                                                },
+                                                "people_affected": {
+                                                    "type": "integer"
+                                                },
+                                                "status": {
+                                                    "type": "string"
+                                                },
+                                                "allowed_next_statuses": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "string"
+                                                        },
+                                                        {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "type": "string"
+                                                            },
+                                                            "minItems": 0,
+                                                            "maxItems": 0
+                                                        }
+                                                    ]
+                                                },
+                                                "source": {
+                                                    "type": "string"
+                                                },
+                                                "shelter_id": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "submitted_at": {
+                                                    "type": "string"
+                                                },
+                                                "created_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "updated_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "cancelled_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "cancellation_reason": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "status_histories": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "from_status": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "to_status": {
+                                                                "type": "string"
+                                                            },
+                                                            "note": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "changed_at": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "from_status",
+                                                            "to_status",
+                                                            "note",
+                                                            "changed_at"
+                                                        ]
+                                                    }
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "tracking_code",
+                                                "request_number",
+                                                "requester_name",
+                                                "requester_phone",
+                                                "emergency_type",
+                                                "disaster_type",
+                                                "request_type",
+                                                "description",
+                                                "latitude",
+                                                "longitude",
+                                                "location_name",
+                                                "required_resources",
+                                                "associated_camp",
+                                                "distance_km",
+                                                "priority",
+                                                "severity",
+                                                "people_affected",
+                                                "status",
+                                                "allowed_next_statuses",
+                                                "source",
+                                                "shelter_id",
+                                                "submitted_at",
+                                                "created_at",
+                                                "updated_at",
+                                                "cancelled_at",
+                                                "cancellation_reason",
+                                                "status_histories"
+                                            ]
+                                        },
+                                        "target": {
+                                            "type": "object",
+                                            "properties": {
+                                                "emergency_request_id": {
+                                                    "type": "string"
+                                                },
+                                                "tracking_code": {
+                                                    "type": "string"
+                                                },
+                                                "emergency_type": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "enum": [
+                                                        "SOS",
+                                                        null
+                                                    ]
+                                                },
+                                                "priority": {
+                                                    "type": "string"
+                                                },
+                                                "latitude": {
+                                                    "type": "number"
+                                                },
+                                                "longitude": {
+                                                    "type": "number"
+                                                },
+                                                "location_name": {
+                                                    "type": "string"
+                                                },
+                                                "shelter_id": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "camp_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "emergency_request_id",
+                                                "tracking_code",
+                                                "emergency_type",
+                                                "priority",
+                                                "latitude",
+                                                "longitude",
+                                                "location_name",
+                                                "shelter_id",
+                                                "camp_name"
+                                            ]
+                                        },
+                                        "criteria": {
+                                            "type": "object",
+                                            "properties": {
+                                                "radius_km": {},
+                                                "freshness_minutes": {},
+                                                "cutoff_at": {
+                                                    "type": "string"
+                                                },
+                                                "skill_filter": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "total_candidates_checked": {
+                                                    "type": "integer"
+                                                },
+                                                "excluded_unavailable": {
+                                                    "type": "integer"
+                                                },
+                                                "excluded_missing_coordinates": {
+                                                    "type": "integer"
+                                                },
+                                                "excluded_outdated_without_camp": {
+                                                    "type": "integer"
+                                                },
+                                                "excluded_outside_radius": {
+                                                    "type": "integer"
+                                                },
+                                                "returned_count": {
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "radius_km",
+                                                "freshness_minutes",
+                                                "cutoff_at",
+                                                "skill_filter",
+                                                "total_candidates_checked",
+                                                "excluded_unavailable",
+                                                "excluded_missing_coordinates",
+                                                "excluded_outdated_without_camp",
+                                                "excluded_outside_radius",
+                                                "returned_count"
+                                            ]
+                                        },
+                                        "recommended_volunteer": {},
+                                        "volunteers": {
+                                            "type": "array",
+                                            "items": {}
+                                        }
+                                    },
+                                    "required": [
+                                        "camp",
+                                        "sos_request",
+                                        "target",
+                                        "criteria",
+                                        "recommended_volunteer",
+                                        "volunteers"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "403": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "This SOS request does not belong to your assigned relief camp."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "SOS request not found."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/camp-admin/sos-requests/{id}/assign-volunteer": {
+            "post": {
+                "operationId": "campAdmin.assignVolunteerToSos",
+                "summary": "Camp Admin approves and assigns a camp-authorized available volunteer to an SOS request",
+                "tags": [
+                    "CampAdmin"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AssignCampVolunteerRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "assignment": {
+                                            "$ref": "#/components/schemas/VolunteerAssignment"
+                                        },
+                                        "sos_request": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "tracking_code": {
+                                                    "type": "string"
+                                                },
+                                                "request_number": {
+                                                    "type": "string"
+                                                },
+                                                "requester_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "requester_phone": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "emergency_type": {
+                                                    "type": "string"
+                                                },
+                                                "disaster_type": {
+                                                    "type": "string"
+                                                },
+                                                "request_type": {
+                                                    "type": "string"
+                                                },
+                                                "description": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "latitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "longitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "location_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "required_resources": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                },
+                                                "associated_camp": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "shelter_id": {
+                                                            "type": "string"
+                                                        },
+                                                        "shelter_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "area": {
+                                                            "type": "string"
+                                                        },
+                                                        "status": {
+                                                            "type": "string"
+                                                        },
+                                                        "distance_km": {
+                                                            "type": "number"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "shelter_id",
+                                                        "shelter_name",
+                                                        "area",
+                                                        "status",
+                                                        "distance_km"
+                                                    ]
+                                                },
+                                                "distance_km": {
+                                                    "type": "number"
+                                                },
+                                                "priority": {
+                                                    "type": "string"
+                                                },
+                                                "severity": {
+                                                    "type": "string"
+                                                },
+                                                "people_affected": {
+                                                    "type": "integer"
+                                                },
+                                                "status": {
+                                                    "type": "string"
+                                                },
+                                                "allowed_next_statuses": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "string"
+                                                        },
+                                                        {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "type": "string"
+                                                            },
+                                                            "minItems": 0,
+                                                            "maxItems": 0
+                                                        }
+                                                    ]
+                                                },
+                                                "source": {
+                                                    "type": "string"
+                                                },
+                                                "shelter_id": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "submitted_at": {
+                                                    "type": "string"
+                                                },
+                                                "created_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "updated_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "cancelled_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "cancellation_reason": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "status_histories": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "from_status": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "to_status": {
+                                                                "type": "string"
+                                                            },
+                                                            "note": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "changed_at": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "from_status",
+                                                            "to_status",
+                                                            "note",
+                                                            "changed_at"
+                                                        ]
+                                                    }
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "tracking_code",
+                                                "request_number",
+                                                "requester_name",
+                                                "requester_phone",
+                                                "emergency_type",
+                                                "disaster_type",
+                                                "request_type",
+                                                "description",
+                                                "latitude",
+                                                "longitude",
+                                                "location_name",
+                                                "required_resources",
+                                                "associated_camp",
+                                                "distance_km",
+                                                "priority",
+                                                "severity",
+                                                "people_affected",
+                                                "status",
+                                                "allowed_next_statuses",
+                                                "source",
+                                                "shelter_id",
+                                                "submitted_at",
+                                                "created_at",
+                                                "updated_at",
+                                                "cancelled_at",
+                                                "cancellation_reason",
+                                                "status_histories"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "assignment",
+                                        "sos_request"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "403": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Volunteer is not assigned or authorized for your relief camp."
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "This SOS request does not belong to your assigned relief camp."
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Volunteer not found."
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "SOS request not found."
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        }
                                     ]
                                 }
                             }
@@ -6606,7 +7867,7 @@
                                                     "type": "object",
                                                     "properties": {
                                                         "shelter_id": {
-                                                            "type": "integer"
+                                                            "type": "string"
                                                         },
                                                         "shelter_name": {
                                                             "type": "string"
@@ -6928,76 +8189,10 @@
                                             ]
                                         },
                                         "unread_count": {
-                                            "type": "integer",
-                                            "minimum": 0
+                                            "type": "string"
                                         },
                                         "notifications": {
-                                            "type": "array",
-                                            "items": {
-                                                "type": "object",
-                                                "properties": {
-                                                    "id": {
-                                                        "type": "string"
-                                                    },
-                                                    "type": {
-                                                        "type": "string"
-                                                    },
-                                                    "event": {},
-                                                    "emergency_request_id": {},
-                                                    "tracking_code": {},
-                                                    "shelter_id": {},
-                                                    "camp_name": {},
-                                                    "emergency_type": {},
-                                                    "description": {},
-                                                    "priority": {},
-                                                    "people_affected": {
-                                                        "type": "integer"
-                                                    },
-                                                    "latitude": {},
-                                                    "longitude": {},
-                                                    "location_name": {},
-                                                    "required_resources": {},
-                                                    "status": {},
-                                                    "submitted_at": {},
-                                                    "read_at": {
-                                                        "type": [
-                                                            "string",
-                                                            "null"
-                                                        ]
-                                                    },
-                                                    "is_unread": {
-                                                        "type": "boolean"
-                                                    },
-                                                    "created_at": {
-                                                        "type": [
-                                                            "string",
-                                                            "null"
-                                                        ]
-                                                    }
-                                                },
-                                                "required": [
-                                                    "id",
-                                                    "type",
-                                                    "event",
-                                                    "emergency_request_id",
-                                                    "tracking_code",
-                                                    "shelter_id",
-                                                    "camp_name",
-                                                    "emergency_type",
-                                                    "description",
-                                                    "priority",
-                                                    "people_affected",
-                                                    "latitude",
-                                                    "longitude",
-                                                    "location_name",
-                                                    "required_resources",
-                                                    "status",
-                                                    "submitted_at",
-                                                    "read_at",
-                                                    "is_unread",
-                                                    "created_at"
-                                                ]
-                                            }
+                                            "type": "string"
                                         }
                                     },
                                     "required": [
@@ -7018,7 +8213,7 @@
         "/camp-admin/notifications/read-all": {
             "post": {
                 "operationId": "campAdmin.markAllNotificationsRead",
-                "summary": "Mark all unread notifications for the authenticated Camp Admin as read",
+                "summary": "Mark all unread notifications for the authenticated Camp Admin's current camp as read",
                 "tags": [
                     "CampAdmin"
                 ],
@@ -7056,7 +8251,7 @@
         "/camp-admin/notifications/{notificationId}/read": {
             "post": {
                 "operationId": "campAdmin.markNotificationRead",
-                "summary": "Mark a single Camp Admin notification as read (enforcing ownership by authenticated user)",
+                "summary": "Mark a single Camp Admin notification as read (enforcing ownership and active camp scope)",
                 "tags": [
                     "CampAdmin"
                 ],
@@ -7148,14 +8343,32 @@
                                             ]
                                         },
                                         "unread_count": {
-                                            "type": "integer",
-                                            "minimum": 0
+                                            "type": "string"
                                         }
                                     },
                                     "required": [
                                         "message",
                                         "notification",
                                         "unread_count"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "This notification belongs to a different relief camp."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
                                     ]
                                 }
                             }
@@ -7304,10 +8517,7 @@
                                         "sos_requests": {
                                             "type": "array",
                                             "items": {
-                                                "type": [
-                                                    "object",
-                                                    "null"
-                                                ],
+                                                "type": "object",
                                                 "properties": {
                                                     "id": {
                                                         "type": "integer"
@@ -7371,7 +8581,7 @@
                                                         "type": "object",
                                                         "properties": {
                                                             "shelter_id": {
-                                                                "type": "integer"
+                                                                "type": "string"
                                                             },
                                                             "shelter_name": {
                                                                 "type": "string"
@@ -9264,7 +10474,7 @@
         },
         "/emergency-alerts/track/{trackingCode}": {
             "get": {
-                "operationId": "emergencyAlert.track_68",
+                "operationId": "emergencyAlert.track_72",
                 "summary": "Public anonymous tracking endpoint by server-generated tracking code.\nOmits personal contact fields to protect affected people's privacy",
                 "tags": [
                     "Emergency SOS",
@@ -9853,7 +11063,7 @@
         },
         "/v1/sos-requests/{trackingCode}": {
             "get": {
-                "operationId": "emergencyAlert.track_75",
+                "operationId": "emergencyAlert.track_79",
                 "summary": "Public anonymous tracking endpoint by server-generated tracking code.\nOmits personal contact fields to protect affected people's privacy",
                 "tags": [
                     "Emergency SOS",
@@ -15451,6 +16661,54 @@
                 }
             }
         },
+        "/volunteer/assignments/{id}/start-duty": {
+            "post": {
+                "operationId": "volunteerAssignment.startEmergencyDuty",
+                "summary": "Authenticated volunteer starts duty on an assigned or accepted SOS assignment after navigating to the location",
+                "tags": [
+                    "VolunteerAssignment"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "note": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
         "/volunteer/camps": {
             "get": {
                 "operationId": "volunteerAssignment.myCamps",
@@ -15606,12 +16864,37 @@
                                                                 "tracking_code": {
                                                                     "type": "string"
                                                                 },
+                                                                "emergency_type": {
+                                                                    "type": "string"
+                                                                },
                                                                 "alert_type": {
+                                                                    "type": "string"
+                                                                },
+                                                                "priority": {
                                                                     "type": "string"
                                                                 },
                                                                 "description": {
                                                                     "type": [
                                                                         "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "people_affected": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "required_resources": {
+                                                                    "type": "array",
+                                                                    "items": {}
+                                                                },
+                                                                "location_name": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "shelter_id": {
+                                                                    "type": [
+                                                                        "integer",
                                                                         "null"
                                                                     ]
                                                                 },
@@ -15629,16 +16912,29 @@
                                                                         "number",
                                                                         "null"
                                                                     ]
+                                                                },
+                                                                "navigation_url": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
                                                                 }
                                                             },
                                                             "required": [
                                                                 "id",
                                                                 "tracking_code",
+                                                                "emergency_type",
                                                                 "alert_type",
+                                                                "priority",
                                                                 "description",
+                                                                "people_affected",
+                                                                "required_resources",
+                                                                "location_name",
+                                                                "shelter_id",
                                                                 "status",
                                                                 "latitude",
-                                                                "longitude"
+                                                                "longitude",
+                                                                "navigation_url"
                                                             ]
                                                         },
                                                         "shelter": {
@@ -15764,12 +17060,37 @@
                                                                 "tracking_code": {
                                                                     "type": "string"
                                                                 },
+                                                                "emergency_type": {
+                                                                    "type": "string"
+                                                                },
                                                                 "alert_type": {
+                                                                    "type": "string"
+                                                                },
+                                                                "priority": {
                                                                     "type": "string"
                                                                 },
                                                                 "description": {
                                                                     "type": [
                                                                         "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "people_affected": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "required_resources": {
+                                                                    "type": "array",
+                                                                    "items": {}
+                                                                },
+                                                                "location_name": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "shelter_id": {
+                                                                    "type": [
+                                                                        "integer",
                                                                         "null"
                                                                     ]
                                                                 },
@@ -15787,16 +17108,29 @@
                                                                         "number",
                                                                         "null"
                                                                     ]
+                                                                },
+                                                                "navigation_url": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
                                                                 }
                                                             },
                                                             "required": [
                                                                 "id",
                                                                 "tracking_code",
+                                                                "emergency_type",
                                                                 "alert_type",
+                                                                "priority",
                                                                 "description",
+                                                                "people_affected",
+                                                                "required_resources",
+                                                                "location_name",
+                                                                "shelter_id",
                                                                 "status",
                                                                 "latitude",
-                                                                "longitude"
+                                                                "longitude",
+                                                                "navigation_url"
                                                             ]
                                                         },
                                                         "shelter": {
@@ -15897,8 +17231,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "message": {
-                                                    "type": "string",
-                                                    "const": "Conflict: either the volunteer or emergency request already has an active assignment."
+                                                    "type": "string"
                                                 },
                                                 "data": {
                                                     "type": "null"
@@ -15918,6 +17251,9 @@
                                 }
                             }
                         }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
                     },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
@@ -17007,6 +18343,98 @@
                 }
             }
         },
+        "/volunteer/notifications": {
+            "get": {
+                "operationId": "volunteerAuth.notifications",
+                "summary": "Retrieve duty assignment notifications (with affected person GPS coordinates) for the authenticated volunteer",
+                "tags": [
+                    "VolunteerAuth"
+                ],
+                "parameters": [
+                    {
+                        "name": "unread_only",
+                        "in": "query",
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/volunteer/notifications/read-all": {
+            "post": {
+                "operationId": "volunteerAuth.markAllNotificationsRead",
+                "summary": "Mark all unread volunteer duty notifications as read",
+                "tags": [
+                    "VolunteerAuth"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/volunteer/notifications/{notificationId}/read": {
+            "post": {
+                "operationId": "volunteerAuth.markNotificationRead",
+                "summary": "Mark a single volunteer duty notification as read",
+                "tags": [
+                    "VolunteerAuth"
+                ],
+                "parameters": [
+                    {
+                        "name": "notificationId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
         "/volunteer/dashboard": {
             "get": {
                 "operationId": "volunteerAuth.dashboard",
@@ -17150,6 +18578,728 @@
                     }
                 }
             }
+        },
+        "/v1/volunteers/nearby": {
+            "get": {
+                "operationId": "nearbyVolunteerV1.index",
+                "summary": "Identify eligible nearby volunteers by SOS request ID or explicit GPS coordinates",
+                "tags": [
+                    "Volunteers",
+                    "NearbyVolunteerV1"
+                ],
+                "parameters": [
+                    {
+                        "name": "emergency_request_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "lat",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": -90,
+                            "maximum": 90
+                        }
+                    },
+                    {
+                        "name": "lng",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": -180,
+                            "maximum": 180
+                        }
+                    },
+                    {
+                        "name": "radius_km",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 500
+                        }
+                    },
+                    {
+                        "name": "freshness_minutes",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 1440
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    },
+                    {
+                        "name": "skill",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "maxLength": 100
+                        }
+                    },
+                    {
+                        "name": "organization_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "shelter_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Nearby eligible volunteers identified."
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "target": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "emergency_request_id": {
+                                                            "type": "string"
+                                                        },
+                                                        "tracking_code": {
+                                                            "type": "string"
+                                                        },
+                                                        "emergency_type": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ],
+                                                            "enum": [
+                                                                "SOS",
+                                                                null
+                                                            ]
+                                                        },
+                                                        "priority": {
+                                                            "type": "string"
+                                                        },
+                                                        "latitude": {
+                                                            "type": "number"
+                                                        },
+                                                        "longitude": {
+                                                            "type": "number"
+                                                        },
+                                                        "location_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "shelter_id": {
+                                                            "type": [
+                                                                "integer",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "camp_name": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "emergency_request_id",
+                                                        "tracking_code",
+                                                        "emergency_type",
+                                                        "priority",
+                                                        "latitude",
+                                                        "longitude",
+                                                        "location_name",
+                                                        "shelter_id",
+                                                        "camp_name"
+                                                    ]
+                                                },
+                                                "criteria": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "radius_km": {},
+                                                        "freshness_minutes": {},
+                                                        "cutoff_at": {
+                                                            "type": "string"
+                                                        },
+                                                        "skill_filter": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "total_candidates_checked": {
+                                                            "type": "integer"
+                                                        },
+                                                        "excluded_unavailable": {
+                                                            "type": "integer"
+                                                        },
+                                                        "excluded_missing_coordinates": {
+                                                            "type": "integer"
+                                                        },
+                                                        "excluded_outdated_without_camp": {
+                                                            "type": "integer"
+                                                        },
+                                                        "excluded_outside_radius": {
+                                                            "type": "integer"
+                                                        },
+                                                        "returned_count": {
+                                                            "type": "integer"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "radius_km",
+                                                        "freshness_minutes",
+                                                        "cutoff_at",
+                                                        "skill_filter",
+                                                        "total_candidates_checked",
+                                                        "excluded_unavailable",
+                                                        "excluded_missing_coordinates",
+                                                        "excluded_outdated_without_camp",
+                                                        "excluded_outside_radius",
+                                                        "returned_count"
+                                                    ]
+                                                },
+                                                "recommended_volunteer": {},
+                                                "volunteers": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                }
+                                            },
+                                            "required": [
+                                                "target",
+                                                "criteria",
+                                                "recommended_volunteer",
+                                                "volunteers"
+                                            ]
+                                        },
+                                        "errors": {
+                                            "type": "null"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "data",
+                                        "errors"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "403": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "This SOS request does not belong to your assigned relief camp."
+                                                },
+                                                "data": {
+                                                    "type": "null"
+                                                },
+                                                "errors": {
+                                                    "type": "null"
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "message",
+                                                "data",
+                                                "errors"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Authorized coordinator role (admin, organization, or camp_admin) required."
+                                                },
+                                                "data": {
+                                                    "type": "null"
+                                                },
+                                                "errors": {
+                                                    "type": "null"
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "message",
+                                                "data",
+                                                "errors"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Emergency SOS request not found."
+                                        },
+                                        "data": {
+                                            "type": "null"
+                                        },
+                                        "errors": {
+                                            "type": "null"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "data",
+                                        "errors"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/v1/emergency-alerts/{id}/nearby-volunteers": {
+            "get": {
+                "operationId": "nearbyVolunteerV1.forAlert",
+                "summary": "Identify eligible nearby volunteers for a specific emergency SOS alert ID",
+                "tags": [
+                    "Volunteers",
+                    "NearbyVolunteerV1"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "emergency_request_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "lat",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": -90,
+                            "maximum": 90
+                        }
+                    },
+                    {
+                        "name": "lng",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": -180,
+                            "maximum": 180
+                        }
+                    },
+                    {
+                        "name": "radius_km",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 500
+                        }
+                    },
+                    {
+                        "name": "freshness_minutes",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 1440
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    },
+                    {
+                        "name": "skill",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "maxLength": 100
+                        }
+                    },
+                    {
+                        "name": "organization_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "shelter_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Nearby eligible volunteers identified for emergency alert."
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "target": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "emergency_request_id": {
+                                                            "type": "string"
+                                                        },
+                                                        "tracking_code": {
+                                                            "type": "string"
+                                                        },
+                                                        "emergency_type": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ],
+                                                            "enum": [
+                                                                "SOS",
+                                                                null
+                                                            ]
+                                                        },
+                                                        "priority": {
+                                                            "type": "string"
+                                                        },
+                                                        "latitude": {
+                                                            "type": "number"
+                                                        },
+                                                        "longitude": {
+                                                            "type": "number"
+                                                        },
+                                                        "location_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "shelter_id": {
+                                                            "type": [
+                                                                "integer",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "camp_name": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "emergency_request_id",
+                                                        "tracking_code",
+                                                        "emergency_type",
+                                                        "priority",
+                                                        "latitude",
+                                                        "longitude",
+                                                        "location_name",
+                                                        "shelter_id",
+                                                        "camp_name"
+                                                    ]
+                                                },
+                                                "criteria": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "radius_km": {},
+                                                        "freshness_minutes": {},
+                                                        "cutoff_at": {
+                                                            "type": "string"
+                                                        },
+                                                        "skill_filter": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "total_candidates_checked": {
+                                                            "type": "integer"
+                                                        },
+                                                        "excluded_unavailable": {
+                                                            "type": "integer"
+                                                        },
+                                                        "excluded_missing_coordinates": {
+                                                            "type": "integer"
+                                                        },
+                                                        "excluded_outdated_without_camp": {
+                                                            "type": "integer"
+                                                        },
+                                                        "excluded_outside_radius": {
+                                                            "type": "integer"
+                                                        },
+                                                        "returned_count": {
+                                                            "type": "integer"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "radius_km",
+                                                        "freshness_minutes",
+                                                        "cutoff_at",
+                                                        "skill_filter",
+                                                        "total_candidates_checked",
+                                                        "excluded_unavailable",
+                                                        "excluded_missing_coordinates",
+                                                        "excluded_outdated_without_camp",
+                                                        "excluded_outside_radius",
+                                                        "returned_count"
+                                                    ]
+                                                },
+                                                "recommended_volunteer": {},
+                                                "volunteers": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                }
+                                            },
+                                            "required": [
+                                                "target",
+                                                "criteria",
+                                                "recommended_volunteer",
+                                                "volunteers"
+                                            ]
+                                        },
+                                        "errors": {
+                                            "type": "null"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "data",
+                                        "errors"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "403": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "This SOS request does not belong to your assigned relief camp."
+                                                },
+                                                "data": {
+                                                    "type": "null"
+                                                },
+                                                "errors": {
+                                                    "type": "null"
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "message",
+                                                "data",
+                                                "errors"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Authorized coordinator role (admin, organization, or camp_admin) required."
+                                                },
+                                                "data": {
+                                                    "type": "null"
+                                                },
+                                                "errors": {
+                                                    "type": "null"
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "message",
+                                                "data",
+                                                "errors"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Emergency SOS request not found."
+                                        },
+                                        "data": {
+                                            "type": "null"
+                                        },
+                                        "errors": {
+                                            "type": "null"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "data",
+                                        "errors"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -17161,6 +19311,25 @@
             }
         },
         "schemas": {
+            "AssignCampVolunteerRequest": {
+                "type": "object",
+                "properties": {
+                    "volunteer_id": {
+                        "type": "integer"
+                    },
+                    "notes": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 500
+                    }
+                },
+                "required": [
+                    "volunteer_id"
+                ],
+                "title": "AssignCampVolunteerRequest"
+            },
             "CampRecommendation": {
                 "type": "object",
                 "properties": {
@@ -19233,6 +21402,105 @@
                     "created_at"
                 ],
                 "title": "Volunteer"
+            },
+            "VolunteerAssignment": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "volunteer_id": {
+                        "type": "integer"
+                    },
+                    "emergency_request_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "shelter_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "assigned_by": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "assignment_type": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "notes": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "rejection_reason": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "assigned_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "responded_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "completed_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "created_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "updated_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    }
+                },
+                "required": [
+                    "id",
+                    "volunteer_id",
+                    "emergency_request_id",
+                    "shelter_id",
+                    "assigned_by",
+                    "assignment_type",
+                    "status",
+                    "notes",
+                    "rejection_reason",
+                    "assigned_at",
+                    "responded_at",
+                    "completed_at",
+                    "created_at",
+                    "updated_at"
+                ],
+                "title": "VolunteerAssignment"
             },
             "VolunteerForgotPasswordRequest": {
                 "type": "object",

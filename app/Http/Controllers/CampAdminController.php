@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\CampAdmin\AssignCampVolunteerRequest;
 use App\Http\Requests\CampAdmin\UpdateCampSosStatusRequest;
 use App\Models\CampInventory;
 use App\Models\CampInventoryMovement;
@@ -17,8 +18,11 @@ use App\Models\Volunteer;
 use App\Models\VolunteerAttendance;
 use App\Models\VolunteerAssignment;
 use App\Models\VolunteerTask;
+use App\Http\Requests\Management\NearbyVolunteersRequest;
 use App\Services\CampAdminNotificationService;
 use App\Services\EmergencyAlertService;
+use App\Services\NearbyVolunteerService;
+use App\Services\VolunteerDispatchService;
 use App\Services\VolunteerVerificationService;
 use App\Support\GeoDistance;
 use Illuminate\Http\JsonResponse;
@@ -756,6 +760,112 @@ class CampAdminController extends Controller
             'message' => 'SOS request status updated.',
             'sos_request' => $this->formatCampSos($updated, $camp),
         ]);
+    }
+
+    /**
+     * Identify eligible nearby volunteers for an SOS request belonging strictly to this camp.
+     */
+    public function nearbyVolunteersForSos(
+        NearbyVolunteersRequest $request,
+        int $id,
+        NearbyVolunteerService $nearbyService
+    ): JsonResponse {
+        $camp = $this->resolveAssignedCamp($request);
+        $sos = EmergencyRequest::with('shelter')->find($id);
+
+        if (! $sos) {
+            return response()->json(['message' => 'SOS request not found.'], 404);
+        }
+
+        if ((int) $sos->shelter_id !== (int) $camp->shelter_id || in_array($sos->request_type, ['shelter_expansion', 'new_shelter_request'], true)) {
+            return response()->json([
+                'message' => 'This SOS request does not belong to your assigned relief camp.',
+            ], 403);
+        }
+
+        $validated = $request->validated();
+
+        try {
+            $result = $nearbyService->findNearbyForSos($sos, $request->user(), [
+                'radius_km' => $validated['radius_km'] ?? null,
+                'freshness_minutes' => $validated['freshness_minutes'] ?? null,
+                'limit' => $validated['limit'] ?? null,
+                'skill' => $validated['skill'] ?? null,
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'camp' => $this->formatCamp($camp),
+            'sos_request' => $this->formatCampSos($sos, $camp),
+            'target' => $result['target'],
+            'criteria' => $result['criteria'],
+            'recommended_volunteer' => $result['recommended_volunteer'],
+            'volunteers' => $result['volunteers'],
+        ]);
+    }
+
+    /**
+     * Camp Admin approves and assigns a camp-authorized available volunteer to an SOS request.
+     */
+    public function assignVolunteerToSos(
+        AssignCampVolunteerRequest $request,
+        int $id,
+        VolunteerDispatchService $dispatchService
+    ): JsonResponse {
+        $camp = $this->resolveAssignedCamp($request);
+        $sos = EmergencyRequest::with(['disasterEvent', 'shelter', 'statusHistories'])->find($id);
+
+        if (! $sos) {
+            return response()->json(['message' => 'SOS request not found.'], 404);
+        }
+
+        if ((int) $sos->shelter_id !== (int) $camp->shelter_id || in_array($sos->request_type, ['shelter_expansion', 'new_shelter_request'], true)) {
+            return response()->json([
+                'message' => 'This SOS request does not belong to your assigned relief camp.',
+            ], 403);
+        }
+
+        $validated = $request->validated();
+        $volunteer = Volunteer::with('user')->find((int) $validated['volunteer_id']);
+        if (! $volunteer) {
+            return response()->json(['message' => 'Volunteer not found.'], 404);
+        }
+
+        if (! $this->verificationService->isVolunteerAuthorizedForCamp($volunteer, $camp)) {
+            return response()->json([
+                'message' => 'Volunteer is not assigned or authorized for your relief camp.',
+            ], 403);
+        }
+
+        if (($volunteer->user && $volunteer->user->is_active === false) || ! (bool) $volunteer->is_available) {
+            return response()->json([
+                'message' => 'Selected volunteer is currently unavailable.',
+            ], 422);
+        }
+
+        try {
+            $assignment = $dispatchService->assignVolunteerToEmergency(
+                $volunteer,
+                $sos,
+                $request->user(),
+                isset($validated['notes']) && trim((string) $validated['notes']) !== ''
+                    ? trim((string) $validated['notes'])
+                    : "Approved and dispatched by Camp Admin ({$camp->shelter_name}).",
+                $camp
+            );
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        }
+
+        $freshSos = $sos->fresh(['disasterEvent', 'shelter', 'statusHistories']);
+
+        return response()->json([
+            'message' => "Volunteer {$volunteer->name} approved and notified for {$freshSos->request_number}.",
+            'assignment' => $assignment,
+            'sos_request' => $this->formatCampSos($freshSos, $camp),
+        ], 201);
     }
 
     /**

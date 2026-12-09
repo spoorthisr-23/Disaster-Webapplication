@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from './AdminUi';
-import { HeartHandshake, UserPlus, CheckCircle2, Clock } from 'lucide-react';
+import { HeartHandshake, UserPlus, CheckCircle2, Clock, Navigation } from 'lucide-react';
 
 export function AdminRescueSection() {
   const [data, setData] = useState({ unassigned_requests: [], assignments: [], volunteers: [] });
@@ -10,6 +10,8 @@ export function AdminRescueSection() {
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
   const [selectedVolByReq, setSelectedVolByReq] = useState({});
+  const [nearbyByReq, setNearbyByReq] = useState({});
+  const [nearbyFilter, setNearbyFilter] = useState({ radius_km: '50', freshness_minutes: '30' });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -49,6 +51,28 @@ export function AdminRescueSection() {
     }
   };
 
+  const handleFindNearby = async (requestId) => {
+    setNearbyByReq((prev) => ({
+      ...prev,
+      [requestId]: { ...(prev[requestId] || {}), open: true, loading: true, error: null },
+    }));
+    try {
+      const qs = new URLSearchParams();
+      if (nearbyFilter.radius_km) qs.set('radius_km', nearbyFilter.radius_km);
+      if (nearbyFilter.freshness_minutes) qs.set('freshness_minutes', nearbyFilter.freshness_minutes);
+      const res = await api.adminNearbyVolunteers(requestId, qs.toString() ? `?${qs.toString()}` : '');
+      setNearbyByReq((prev) => ({
+        ...prev,
+        [requestId]: { open: true, loading: false, error: null, data: res },
+      }));
+    } catch (err) {
+      setNearbyByReq((prev) => ({
+        ...prev,
+        [requestId]: { open: true, loading: false, error: err.message || 'Unable to identify nearby volunteers.' },
+      }));
+    }
+  };
+
   if (loading) return <AdminLoadingState label="Loading rescue operations and volunteer roster..." />;
 
   const availableVolunteers = (data.volunteers || []).filter((v) => v.is_available && !v.has_active_rescue);
@@ -66,14 +90,38 @@ export function AdminRescueSection() {
 
       {/* Unassigned Queue */}
       <div className="bg-white rounded-2xl border border-[#D8DEE8] p-5 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-[#172033] flex items-center gap-2">
             <Clock className="w-4 h-4 text-amber-600" />
             Unassigned Rescue Requests ({data.unassigned_requests?.length || 0})
           </h3>
-          <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
-            {availableVolunteers.length} Volunteers Ready
-          </span>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <label className="inline-flex items-center gap-1 text-[#5B6475]">
+              Radius (km):
+              <input
+                type="number"
+                min={1}
+                max={500}
+                value={nearbyFilter.radius_km}
+                onChange={(e) => setNearbyFilter({ ...nearbyFilter, radius_km: e.target.value })}
+                className="w-16 h-8 px-2 rounded-lg border border-[#D8DEE8] text-[#172033]"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1 text-[#5B6475]">
+              Freshness (min):
+              <input
+                type="number"
+                min={1}
+                max={1440}
+                value={nearbyFilter.freshness_minutes}
+                onChange={(e) => setNearbyFilter({ ...nearbyFilter, freshness_minutes: e.target.value })}
+                className="w-16 h-8 px-2 rounded-lg border border-[#D8DEE8] text-[#172033]"
+              />
+            </label>
+            <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
+              {availableVolunteers.length} Volunteers Ready
+            </span>
+          </div>
         </div>
 
         {data.unassigned_requests?.length === 0 ? (
@@ -81,39 +129,91 @@ export function AdminRescueSection() {
         ) : (
           <div className="divide-y divide-slate-100">
             {data.unassigned_requests.map((req) => (
-              <div key={req.id} className="py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-[#172033]">{req.request_number}</span>
-                    <StatusBadge status={req.priority} />
-                    <StatusBadge status={req.status} />
+              <div key={req.id} className="py-3 space-y-2.5 text-xs">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-[#172033]">{req.request_number}</span>
+                      <StatusBadge status={req.priority} />
+                      <StatusBadge status={req.status} />
+                    </div>
+                    <p className="text-[#5B6475] mt-1">
+                      {req.location_name || 'GPS Distress'} · {req.people_affected} affected · {req.description || req.request_type}
+                    </p>
                   </div>
-                  <p className="text-[#5B6475] mt-1">
-                    {req.location_name || 'GPS Distress'} · {req.people_affected} affected · {req.description || req.request_type}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {req.latitude !== null && req.longitude !== null && (
+                      <button
+                        type="button"
+                        onClick={() => handleFindNearby(req.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100 cursor-pointer"
+                      >
+                        <Navigation className="w-3.5 h-3.5" />
+                        Find Nearby
+                      </button>
+                    )}
+                    <select
+                      value={selectedVolByReq[req.id] || ''}
+                      onChange={(e) => setSelectedVolByReq({ ...selectedVolByReq, [req.id]: e.target.value })}
+                      className="h-9 px-2.5 rounded-xl border border-[#D8DEE8] text-xs bg-white min-w-[210px]"
+                    >
+                      <option value="">Choose Volunteer...</option>
+                      {availableVolunteers.map((v) => (
+                        <option key={v.volunteer_id} value={v.volunteer_id}>
+                          {v.name} ({v.skills})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => handleAssign(req.id)}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      Assign
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <select
-                    value={selectedVolByReq[req.id] || ''}
-                    onChange={(e) => setSelectedVolByReq({ ...selectedVolByReq, [req.id]: e.target.value })}
-                    className="h-9 px-2.5 rounded-xl border border-[#D8DEE8] text-xs bg-white min-w-[210px]"
-                  >
-                    <option value="">Choose Volunteer...</option>
-                    {availableVolunteers.map((v) => (
-                      <option key={v.volunteer_id} value={v.volunteer_id}>
-                        {v.name} ({v.skills})
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => handleAssign(req.id)}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    Assign
-                  </button>
-                </div>
+
+                {nearbyByReq[req.id]?.open && (
+                  <div className="p-3 rounded-xl bg-slate-50 border border-[#D8DEE8] space-y-2">
+                    {nearbyByReq[req.id]?.loading ? (
+                      <p className="text-[11px] text-[#5B6475]">Finding closest available volunteers...</p>
+                    ) : nearbyByReq[req.id]?.error ? (
+                      <p className="text-[11px] text-rose-700">{nearbyByReq[req.id].error}</p>
+                    ) : (nearbyByReq[req.id]?.data?.volunteers || []).length === 0 ? (
+                      <p className="text-[11px] text-[#5B6475]">
+                        No eligible volunteers found within {nearbyByReq[req.id]?.data?.criteria?.radius_km ?? nearbyFilter.radius_km} km.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {nearbyByReq[req.id].data.volunteers.map((v) => (
+                          <div key={v.volunteer_id} className="bg-white rounded-lg border border-[#D8DEE8] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <span className="font-bold text-[#172033]">{v.name}</span>
+                              <span className="ml-2 text-[11px] text-blue-700 font-bold">{v.distance_km} km</span>
+                              <span
+                                className={`ml-2 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                  v.location_source === 'live_gps' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                                }`}
+                              >
+                                {v.location_source === 'live_gps' ? 'Live GPS' : 'Camp Fallback'}
+                              </span>
+                              <span className="ml-2 text-[11px] text-[#5B6475]">{v.effective_location?.label} · {v.skills || 'General Relief'}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedVolByReq({ ...selectedVolByReq, [req.id]: String(v.volunteer_id) })}
+                              className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-semibold hover:bg-blue-100 cursor-pointer"
+                            >
+                              Select
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>

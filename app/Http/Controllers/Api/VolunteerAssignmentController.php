@@ -13,6 +13,7 @@ use App\Models\Volunteer;
 use App\Models\VolunteerActivityReport;
 use App\Models\VolunteerAssignment;
 use App\Services\EmergencyAlertService;
+use App\Services\VolunteerDispatchService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,8 +25,10 @@ class VolunteerAssignmentController extends Controller
 
     private const ACTIVE_STATUSES = ['assigned', 'accepted', 'in_progress'];
 
-    public function __construct(private readonly EmergencyAlertService $alertService)
-    {
+    public function __construct(
+        private readonly EmergencyAlertService $alertService,
+        private readonly VolunteerDispatchService $dispatchService,
+    ) {
     }
 
     /**
@@ -41,54 +44,18 @@ class VolunteerAssignmentController extends Controller
 
         if ($type === 'emergency_request') {
             $requestId = (int) $validated['emergency_request_id'];
-            $alert = EmergencyRequest::findOrFail($requestId);
+            $alert = EmergencyRequest::with('shelter')->findOrFail($requestId);
 
-            $volunteerBusy = VolunteerAssignment::where('volunteer_id', $volunteer->volunteer_id)
-                ->where('assignment_type', 'emergency_request')
-                ->whereIn('status', self::ACTIVE_STATUSES)
-                ->exists();
-
-            $requestBusy = VolunteerAssignment::where('emergency_request_id', $alert->id)
-                ->whereIn('status', self::ACTIVE_STATUSES)
-                ->exists();
-
-            if ($volunteerBusy || $requestBusy) {
-                return $this->errorResponse(
-                    'Conflict: either the volunteer or emergency request already has an active assignment.',
-                    409
+            try {
+                $assignment = $this->dispatchService->assignVolunteerToEmergency(
+                    $volunteer,
+                    $alert,
+                    $user,
+                    $validated['notes'] ?? null
                 );
+            } catch (\RuntimeException $e) {
+                return $this->errorResponse($e->getMessage(), 409);
             }
-
-            $assignment = DB::transaction(function () use ($volunteer, $alert, $user, $validated) {
-                $assignment = VolunteerAssignment::create([
-                    'volunteer_id' => $volunteer->volunteer_id,
-                    'emergency_request_id' => $alert->id,
-                    'shelter_id' => null,
-                    'assigned_by' => $user->id,
-                    'assignment_type' => 'emergency_request',
-                    'status' => 'assigned',
-                    'notes' => $validated['notes'] ?? null,
-                    'assigned_at' => now(),
-                ]);
-
-                $alert->update(['assigned_volunteer_id' => $volunteer->volunteer_id]);
-                if (in_array(strtolower((string) $alert->status), ['submitted', 'pending'], true)) {
-                    $this->alertService->transitionStatus(
-                        $alert,
-                        'assigned',
-                        $user->id,
-                        'Assigned to volunteer ' . ($volunteer->volunteer_code ?? $volunteer->volunteer_id)
-                    );
-                }
-
-                $volunteer->update([
-                    'is_available' => false,
-                    'assignment_status' => 'assigned',
-                    'current_activity' => 'Assigned to ' . $alert->request_number,
-                ]);
-
-                return $assignment->fresh(['volunteer', 'emergencyRequest']);
-            });
 
             return $this->successResponse($this->formatAssignment($assignment), 'Volunteer assigned to emergency request.', 201);
         }
@@ -378,6 +345,59 @@ class VolunteerAssignmentController extends Controller
     }
 
     /**
+     * Authenticated volunteer starts duty on an assigned or accepted SOS assignment after navigating to the location.
+     */
+    public function startEmergencyDuty(Request $request, int $id): JsonResponse
+    {
+        $volunteer = $this->requireVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $assignment = VolunteerAssignment::with(['emergencyRequest', 'shelter'])->find($id);
+        if (! $assignment) {
+            return $this->errorResponse('Assignment not found.', 404);
+        }
+        if ((int) $assignment->volunteer_id !== (int) $volunteer->volunteer_id) {
+            return $this->errorResponse('You can only start duty for your own assignments.', 403);
+        }
+        if (! in_array($assignment->status, ['assigned', 'accepted'], true)) {
+            return $this->errorResponse("Cannot start duty for assignment in '{$assignment->status}' state.", 422);
+        }
+
+        $note = $request->input('note');
+        $updated = DB::transaction(function () use ($assignment, $volunteer, $request, $note) {
+            $assignment->update([
+                'status' => 'in_progress',
+                'responded_at' => $assignment->responded_at ?? now(),
+            ]);
+
+            $trackingCode = $assignment->emergencyRequest?->request_number ?? ('Assignment #' . $assignment->id);
+            $volunteer->update([
+                'is_available' => false,
+                'assignment_status' => 'in_progress',
+                'current_activity' => 'On duty for ' . $trackingCode,
+            ]);
+
+            if ($assignment->emergency_request_id) {
+                $alert = EmergencyRequest::find($assignment->emergency_request_id);
+                if ($alert && strtolower((string) $alert->status) !== 'in_progress') {
+                    $this->alertService->transitionStatus(
+                        $alert,
+                        'in_progress',
+                        $request->user()->id,
+                        is_string($note) && trim($note) !== '' ? trim($note) : 'Volunteer arrived and started emergency duty.'
+                    );
+                }
+            }
+
+            return $assignment->fresh(['emergencyRequest', 'shelter']);
+        });
+
+        return $this->successResponse($this->formatAssignment($updated), 'Emergency duty started.');
+    }
+
+    /**
      * Volunteer submits an activity completion / field report.
      */
     public function storeReport(StoreActivityReportRequest $request): JsonResponse
@@ -450,11 +470,20 @@ class VolunteerAssignmentController extends Controller
             'emergency_request' => $assignment->emergencyRequest ? [
                 'id' => $assignment->emergencyRequest->id,
                 'tracking_code' => $assignment->emergencyRequest->request_number,
+                'emergency_type' => $assignment->emergencyRequest->emergency_type ?? $assignment->emergencyRequest->request_type,
                 'alert_type' => $assignment->emergencyRequest->request_type,
+                'priority' => $assignment->emergencyRequest->priority,
                 'description' => $assignment->emergencyRequest->description,
+                'people_affected' => (int) ($assignment->emergencyRequest->people_affected ?? 1),
+                'required_resources' => $assignment->emergencyRequest->required_resources ?? [],
+                'location_name' => $assignment->emergencyRequest->location_name,
+                'shelter_id' => $assignment->emergencyRequest->shelter_id,
                 'status' => $assignment->emergencyRequest->status,
-                'latitude' => $assignment->emergencyRequest->latitude,
-                'longitude' => $assignment->emergencyRequest->longitude,
+                'latitude' => $assignment->emergencyRequest->latitude !== null ? (float) $assignment->emergencyRequest->latitude : null,
+                'longitude' => $assignment->emergencyRequest->longitude !== null ? (float) $assignment->emergencyRequest->longitude : null,
+                'navigation_url' => ($assignment->emergencyRequest->latitude !== null && $assignment->emergencyRequest->longitude !== null)
+                    ? sprintf('https://www.google.com/maps/dir/?api=1&destination=%s,%s', (float) $assignment->emergencyRequest->latitude, (float) $assignment->emergencyRequest->longitude)
+                    : null,
             ] : null,
             'shelter' => $assignment->shelter ? [
                 'shelter_id' => $assignment->shelter->shelter_id,

@@ -63,6 +63,10 @@
 | `POST` | `/api/volunteer/attendance/start-duty` | `Bearer` (`volunteer`) | Standard | — | Start duty on active camp check-in |
 | `POST` | `/api/volunteer/attendance/check-out` | `Bearer` (`volunteer`) | Standard | — | End duty shift and calculate duration |
 | `POST` | `/api/volunteer/reports` | `Bearer` (`volunteer`) | Standard | `64 KB` | Submit field/activity completion report |
+| `GET` | `/api/volunteer/notifications` | `Bearer` (`volunteer`) | Standard | — | Phase 4 duty assignment alerts with affected person GPS & navigation URL |
+| `POST` | `/api/volunteer/notifications/{notificationId}/read` | `Bearer` (`volunteer`) | Standard | — | Mark single duty notification read |
+| `POST` | `/api/volunteer/notifications/read-all` | `Bearer` (`volunteer`) | Standard | — | Mark all unread duty notifications read |
+| `POST` | `/api/volunteer/assignments/{id}/start-duty` | `Bearer` (`volunteer`) | Standard | — | Navigate & start emergency duty (`in_progress`) |
 
 ### C. Assignment Workflow (`/api/assignments/*`)
 | Method | Endpoint URL | Auth | Body Limit | Controller Action |
@@ -76,6 +80,8 @@
 | Method | Endpoint URL | Auth | Rate Limit | Body Limit | Controller Action |
 |---|---|---|---|---|---|
 | `GET` | `/api/v1/emergency-alerts` | `Bearer` | Standard | — | List emergency requests/alerts (`?status=&source=&alert_type=`) |
+| `GET` | `/api/v1/emergency-alerts/{id}/nearby-volunteers` | `Bearer` (`admin`/`org`/`camp_admin`) | Standard | — | Phase 4 nearby eligible volunteers (live GPS with camp fallback & distance ranking) |
+| `GET` | `/api/v1/volunteers/nearby` | `Bearer` (`admin`/`org`/`camp_admin`) | Standard | — | Phase 4 nearby volunteers by `emergency_request_id` or `lat`/`lng` |
 | `GET` | `/api/v1/emergency-alerts/{id}` | `Bearer` | Standard | — | Retrieve alert detail + status history |
 | `PATCH` | `/api/v1/emergency-alerts/{id}/status` | `Bearer` | Standard | `64 KB` | Transition status (`submitted`→`pending`→`assigned`→`accepted`→`in_progress`→`resolved`) |
 | `GET` | `/api/v1/disaster-events` | None | `60/min` per IP | — | List disaster events (`?status=active&type=&severity=`) |

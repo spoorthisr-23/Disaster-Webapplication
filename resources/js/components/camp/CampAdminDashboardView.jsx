@@ -4,7 +4,7 @@ import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from '../admin/AdminUi';
 import { CampMapView } from './CampMapView';
 import { CampPinVerificationSection } from './CampPinVerificationSection';
-import { Home, Users, UserCheck, Package, AlertTriangle, RefreshCw, Plus, Send, Activity, ArrowUpRight, Bell, MapPin, Check, Clock } from 'lucide-react';
+import { Home, Users, UserCheck, Package, AlertTriangle, RefreshCw, Plus, Send, Activity, ArrowUpRight, Bell, MapPin, Check, Clock, Navigation, Sparkles } from 'lucide-react';
 
 export function CampAdminDashboardView({ activeSection = 'overview', setActiveSection, onUnreadCountChange }) {
   const [overview, setOverview] = useState(null);
@@ -19,6 +19,9 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
   const [notificationsData, setNotificationsData] = useState({ unread_count: 0, notifications: [] });
   const [focusedSosId, setFocusedSosId] = useState(null);
   const [sosStatusEdits, setSosStatusEdits] = useState({});
+  const [nearbyBySos, setNearbyBySos] = useState({});
+  const [nearbyParams, setNearbyParams] = useState({ radius_km: '50', freshness_minutes: '30' });
+  const [assigningSosVol, setAssigningSosVol] = useState({});
 
   const [loading, setLoading] = useState(true);
   const [refreshingSos, setRefreshingSos] = useState(false);
@@ -209,6 +212,52 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
     } catch (err) {
       setSosStatusEdits((prev) => ({ ...prev, [r.id]: { ...prev[r.id], saving: false } }));
       setError(err.message || 'Unable to update SOS status.');
+    }
+  };
+
+  const handleFindNearbyVolunteers = async (sosId) => {
+    setError(null);
+    setNearbyBySos((prev) => ({
+      ...prev,
+      [sosId]: { ...(prev[sosId] || {}), open: true, loading: true, error: null },
+    }));
+    try {
+      const qs = new URLSearchParams();
+      if (nearbyParams.radius_km) qs.set('radius_km', nearbyParams.radius_km);
+      if (nearbyParams.freshness_minutes) qs.set('freshness_minutes', nearbyParams.freshness_minutes);
+      const res = await api.campAdminNearbyVolunteers(sosId, qs.toString() ? `?${qs.toString()}` : '');
+      setNearbyBySos((prev) => ({
+        ...prev,
+        [sosId]: {
+          open: true,
+          loading: false,
+          error: null,
+          data: res,
+        },
+      }));
+    } catch (err) {
+      setNearbyBySos((prev) => ({
+        ...prev,
+        [sosId]: { open: true, loading: false, error: err.message || 'Unable to identify nearby volunteers.' },
+      }));
+    }
+  };
+
+  const handleApproveAndAssignVolunteer = async (sosId, volunteerId) => {
+    setError(null);
+    setSuccess(null);
+    setAssigningSosVol((prev) => ({ ...prev, [sosId]: volunteerId }));
+    try {
+      const res = await api.campAdminAssignVolunteer(sosId, {
+        volunteer_id: volunteerId,
+      });
+      setSuccess(res.message || 'Volunteer approved and notified.');
+      await fetchSosSilent();
+      await handleFindNearbyVolunteers(sosId);
+    } catch (err) {
+      setError(err.message || 'Unable to approve and assign volunteer.');
+    } finally {
+      setAssigningSosVol((prev) => ({ ...prev, [sosId]: null }));
     }
   };
 
@@ -699,16 +748,32 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                               {r.submitted_at ? new Date(r.submitted_at).toLocaleString() : (r.created_at ? new Date(r.created_at).toLocaleString() : '—')}
                             </span>
                             {r.latitude !== null && r.longitude !== null && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setFocusedSosId(r.id);
-                                  setActiveSection('map');
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-semibold hover:bg-blue-100 cursor-pointer"
-                              >
-                                <MapPin className="w-3 h-3" /> View on Map
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const current = nearbyBySos[r.id];
+                                    if (current?.open) {
+                                      setNearbyBySos((prev) => ({ ...prev, [r.id]: { ...prev[r.id], open: false } }));
+                                    } else {
+                                      handleFindNearbyVolunteers(r.id);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold hover:bg-emerald-100 cursor-pointer"
+                                >
+                                  <Navigation className="w-3 h-3" /> Find Nearby Volunteers
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setFocusedSosId(r.id);
+                                    setActiveSection('map');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-semibold hover:bg-blue-100 cursor-pointer"
+                                >
+                                  <MapPin className="w-3 h-3" /> View on Map
+                                </button>
+                              </>
                             )}
                           </div>
                         </div>
@@ -818,6 +883,133 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                             <Send className="w-3 h-3" /> Recommend Camp
                           </button>
                         </div>
+
+                        {nearbyBySos[r.id]?.open && (
+                          <div className="mt-2 p-3.5 rounded-xl bg-slate-50 border border-[#D8DEE8] space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 font-bold text-[#172033]">
+                                <Navigation className="w-3.5 h-3.5 text-emerald-600" />
+                                <span>Nearby Eligible Camp Volunteers</span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                <label className="inline-flex items-center gap-1 text-[#5B6475]">
+                                  Radius (km):
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={500}
+                                    value={nearbyParams.radius_km}
+                                    onChange={(e) => setNearbyParams({ ...nearbyParams, radius_km: e.target.value })}
+                                    className="w-16 h-7 px-2 rounded-lg border border-[#D8DEE8] bg-white text-[#172033]"
+                                  />
+                                </label>
+                                <label className="inline-flex items-center gap-1 text-[#5B6475]">
+                                  GPS Freshness (min):
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={1440}
+                                    value={nearbyParams.freshness_minutes}
+                                    onChange={(e) => setNearbyParams({ ...nearbyParams, freshness_minutes: e.target.value })}
+                                    className="w-16 h-7 px-2 rounded-lg border border-[#D8DEE8] bg-white text-[#172033]"
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => handleFindNearbyVolunteers(r.id)}
+                                  className="h-7 px-2.5 rounded-lg bg-white border border-[#D8DEE8] font-semibold text-[#172033] hover:bg-slate-100 cursor-pointer"
+                                >
+                                  Search
+                                </button>
+                              </div>
+                            </div>
+
+                            {nearbyBySos[r.id]?.loading ? (
+                              <p className="text-[11px] text-[#5B6475]">Calculating distances using live GPS and camp fallback...</p>
+                            ) : nearbyBySos[r.id]?.error ? (
+                              <p className="text-[11px] text-rose-700 font-medium">{nearbyBySos[r.id].error}</p>
+                            ) : (
+                              <>
+                                {nearbyBySos[r.id]?.data?.recommended_volunteer && (
+                                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                                    <div className="space-y-0.5">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                                          <Sparkles className="w-3 h-3" /> Recommended Closest Volunteer
+                                        </span>
+                                        <span className="font-bold text-[#172033]">
+                                          {nearbyBySos[r.id].data.recommended_volunteer.name} ({nearbyBySos[r.id].data.recommended_volunteer.volunteer_code})
+                                        </span>
+                                        <span className="font-bold text-emerald-800">
+                                          {nearbyBySos[r.id].data.recommended_volunteer.distance_km} km
+                                        </span>
+                                      </div>
+                                      <p className="text-[11px] text-emerald-900">
+                                        {nearbyBySos[r.id].data.recommended_volunteer.effective_location?.label}
+                                        {nearbyBySos[r.id].data.recommended_volunteer.skills ? ` · Skills: ${nearbyBySos[r.id].data.recommended_volunteer.skills}` : ''}
+                                        {nearbyBySos[r.id].data.recommended_volunteer.phone ? ` · ${nearbyBySos[r.id].data.recommended_volunteer.phone}` : ''}
+                                      </p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(assigningSosVol[r.id])}
+                                      onClick={() => handleApproveAndAssignVolunteer(r.id, nearbyBySos[r.id].data.recommended_volunteer.volunteer_id)}
+                                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                                    >
+                                      {assigningSosVol[r.id] === nearbyBySos[r.id].data.recommended_volunteer.volunteer_id
+                                        ? 'Assigning...'
+                                        : 'Approve & Assign Volunteer'}
+                                    </button>
+                                  </div>
+                                )}
+
+                                {(nearbyBySos[r.id]?.data?.volunteers || []).length === 0 ? (
+                                  <p className="text-[11px] text-[#5B6475]">
+                                    No eligible camp volunteers found within {nearbyBySos[r.id]?.data?.criteria?.radius_km ?? nearbyParams.radius_km} km.
+                                    {' '}
+                                    ({nearbyBySos[r.id]?.data?.criteria?.excluded_unavailable || 0} unavailable, {nearbyBySos[r.id]?.data?.criteria?.excluded_missing_coordinates || 0} missing coords, {nearbyBySos[r.id]?.data?.criteria?.excluded_outside_radius || 0} outside radius)
+                                  </p>
+                                ) : (
+                                  <div className="space-y-1.5">
+                                    {nearbyBySos[r.id].data.volunteers.map((v) => (
+                                      <div key={v.volunteer_id} className="bg-white rounded-lg border border-[#D8DEE8] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                                        <div className="space-y-0.5">
+                                          <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-bold text-[#172033]">{v.name}</span>
+                                            <span className="text-[10px] font-semibold text-[#5B6475]">{v.volunteer_code}</span>
+                                            <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-bold text-[10px]">
+                                              {v.distance_km} km away
+                                            </span>
+                                            <span
+                                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                                v.location_source === 'live_gps'
+                                                  ? 'bg-emerald-50 text-emerald-700'
+                                                  : 'bg-amber-50 text-amber-800'
+                                              }`}
+                                            >
+                                              {v.location_source === 'live_gps' ? 'Live GPS' : 'Camp Fallback'}
+                                            </span>
+                                          </div>
+                                          <p className="text-[11px] text-[#5B6475]">
+                                            {v.effective_location?.label} · Skills: {v.skills || 'General Relief'} · Phone: {v.phone || '—'}
+                                          </p>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          disabled={Boolean(assigningSosVol[r.id])}
+                                          onClick={() => handleApproveAndAssignVolunteer(r.id, v.volunteer_id)}
+                                          className="px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 font-semibold hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
+                                        >
+                                          {assigningSosVol[r.id] === v.volunteer_id ? 'Assigning...' : 'Approve & Assign'}
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

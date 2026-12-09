@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\Admin\StoreUserRequest;
+use App\Http\Requests\Management\NearbyVolunteersRequest;
 use App\Models\AdminActivityLog;
 use App\Models\DisasterEvent;
 use App\Models\Distribution;
@@ -17,6 +18,8 @@ use App\Models\Volunteer;
 use App\Models\VolunteerActivityReport;
 use App\Models\VolunteerAssignment;
 use App\Services\EmergencyAlertService;
+use App\Services\NearbyVolunteerService;
+use App\Services\VolunteerDispatchService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -30,8 +33,10 @@ class AdminController extends Controller
     private const ACTIVE_RESCUE_STATUSES = ['assigned', 'accepted', 'in_progress'];
     private const LOW_STOCK_THRESHOLD = 50;
 
-    public function __construct(private readonly EmergencyAlertService $alertService)
-    {
+    public function __construct(
+        private readonly EmergencyAlertService $alertService,
+        private readonly VolunteerDispatchService $dispatchService,
+    ) {
     }
 
     /**
@@ -722,6 +727,37 @@ class AdminController extends Controller
     }
 
     /**
+     * Identify eligible nearby volunteers for a specific SOS request.
+     */
+    public function nearbyVolunteersForSos(
+        NearbyVolunteersRequest $request,
+        int $id,
+        NearbyVolunteerService $nearbyService
+    ): JsonResponse {
+        $sos = EmergencyRequest::with('shelter')->find($id);
+        if (! $sos) {
+            return response()->json(['message' => 'Emergency request not found.'], 404);
+        }
+
+        $validated = $request->validated();
+
+        try {
+            $result = $nearbyService->findNearbyForSos($sos, $request->user(), [
+                'radius_km' => $validated['radius_km'] ?? null,
+                'freshness_minutes' => $validated['freshness_minutes'] ?? null,
+                'limit' => $validated['limit'] ?? null,
+                'skill' => $validated['skill'] ?? null,
+                'organization_id' => $validated['organization_id'] ?? null,
+                'shelter_id' => $validated['shelter_id'] ?? null,
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json($result);
+    }
+
+    /**
      * Rescue coordination view: unassigned SOS, active/completed assignments, and volunteer availability.
      */
     public function rescueCoordination(): JsonResponse
@@ -1074,58 +1110,22 @@ class AdminController extends Controller
         int $assignedByUserId,
         ?string $notes
     ): VolunteerAssignment|JsonResponse {
-        $volunteer = Volunteer::findOrFail($volunteerId);
-        $alert = EmergencyRequest::findOrFail($emergencyRequestId);
+        $volunteer = Volunteer::with('user')->findOrFail($volunteerId);
+        $alert = EmergencyRequest::with('shelter')->findOrFail($emergencyRequestId);
+        $assignedBy = User::findOrFail($assignedByUserId);
 
-        $volunteerBusy = VolunteerAssignment::where('volunteer_id', $volunteer->volunteer_id)
-            ->where('assignment_type', 'emergency_request')
-            ->whereIn('status', self::ACTIVE_RESCUE_STATUSES)
-            ->exists();
-
-        $requestBusy = VolunteerAssignment::where('emergency_request_id', $alert->id)
-            ->whereIn('status', self::ACTIVE_RESCUE_STATUSES)
-            ->exists();
-
-        if ($volunteerBusy || $requestBusy) {
+        try {
+            return $this->dispatchService->assignVolunteerToEmergency(
+                $volunteer,
+                $alert,
+                $assignedBy,
+                $notes
+            );
+        } catch (\RuntimeException $e) {
             return response()->json([
-                'message' => 'Conflict: either this volunteer or rescue request already has an active assignment.',
+                'message' => $e->getMessage(),
             ], 409);
         }
-
-        return DB::transaction(function () use ($volunteer, $alert, $assignedByUserId, $notes) {
-            $assignment = VolunteerAssignment::create([
-                'volunteer_id' => $volunteer->volunteer_id,
-                'emergency_request_id' => $alert->id,
-                'shelter_id' => null,
-                'assigned_by' => $assignedByUserId,
-                'assignment_type' => 'emergency_request',
-                'status' => 'assigned',
-                'notes' => $notes,
-                'assigned_at' => now(),
-            ]);
-
-            $alert->update([
-                'assigned_volunteer_id' => $volunteer->volunteer_id,
-                'organization_id' => $alert->organization_id ?? $volunteer->organization_id,
-            ]);
-
-            if (in_array(strtolower((string) $alert->status), ['submitted', 'pending', 'pending_approval'], true)) {
-                $this->alertService->transitionStatus(
-                    $alert,
-                    'assigned',
-                    $assignedByUserId,
-                    "Assigned to volunteer {$volunteer->name}."
-                );
-            }
-
-            $volunteer->update([
-                'is_available' => false,
-                'assignment_status' => 'assigned',
-                'current_activity' => 'Assigned to ' . $alert->request_number,
-            ]);
-
-            return $assignment->fresh(['volunteer', 'emergencyRequest']);
-        });
     }
 
     private function formatSosRequest(EmergencyRequest $r, bool $withHistory = false): array

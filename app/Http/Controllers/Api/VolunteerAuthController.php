@@ -15,6 +15,8 @@ use App\Models\Volunteer;
 use App\Models\VolunteerAttendance;
 use App\Models\VolunteerAssignment;
 use App\Models\VolunteerTask;
+use App\Notifications\VolunteerDutyAssignedNotification;
+use App\Services\VolunteerDispatchService;
 use App\Services\VolunteerVerificationService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -29,8 +31,10 @@ class VolunteerAuthController extends Controller
 {
     use ApiResponse;
 
-    public function __construct(private readonly VolunteerVerificationService $verificationService)
-    {
+    public function __construct(
+        private readonly VolunteerVerificationService $verificationService,
+        private readonly VolunteerDispatchService $dispatchService,
+    ) {
     }
 
     /**
@@ -370,6 +374,10 @@ class VolunteerAuthController extends Controller
 
         return $this->successResponse([
             'volunteer' => $this->formatVolunteerPayload($request->user(), $volunteer),
+            'unread_notifications_count' => $request->user()
+                ->unreadNotifications()
+                ->where('type', VolunteerDutyAssignedNotification::class)
+                ->count(),
             'pin_status' => [
                 'has_active_pin' => !empty($volunteer->pin_hash) && $volunteer->pin_expires_at && $volunteer->pin_expires_at->isFuture(),
                 'expires_at' => $volunteer->pin_expires_at?->toIso8601String(),
@@ -495,6 +503,91 @@ class VolunteerAuthController extends Controller
         return $this->successResponse([
             'attendance' => $this->verificationService->formatAttendance($updated),
         ], 'Ended duty and recorded check-out time.');
+    }
+
+    /**
+     * Retrieve duty assignment notifications (with affected person GPS coordinates) for the authenticated volunteer.
+     */
+    public function notifications(Request $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $user = $request->user();
+        $unreadOnly = $request->boolean('unread_only');
+
+        $all = $user->notifications()
+            ->where('type', VolunteerDutyAssignedNotification::class)
+            ->orderByDesc('created_at')
+            ->limit(30)
+            ->get();
+
+        $unreadCount = $user->unreadNotifications()
+            ->where('type', VolunteerDutyAssignedNotification::class)
+            ->count();
+
+        $filtered = $unreadOnly ? $all->whereNull('read_at')->values() : $all;
+
+        return $this->successResponse([
+            'unread_count' => $unreadCount,
+            'notifications' => $filtered->map(fn ($n) => $this->dispatchService->formatNotification($n))->values(),
+        ], 'Volunteer duty notifications retrieved.');
+    }
+
+    /**
+     * Mark a single volunteer duty notification as read.
+     */
+    public function markNotificationRead(Request $request, string $notificationId): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $user = $request->user();
+        $notification = $user->notifications()
+            ->where('id', $notificationId)
+            ->where('type', VolunteerDutyAssignedNotification::class)
+            ->first();
+
+        if (! $notification) {
+            return $this->errorResponse('Notification not found.', 404);
+        }
+
+        if ($notification->read_at === null) {
+            $notification->markAsRead();
+        }
+
+        $unreadCount = $user->unreadNotifications()
+            ->where('type', VolunteerDutyAssignedNotification::class)
+            ->count();
+
+        return $this->successResponse([
+            'notification' => $this->dispatchService->formatNotification($notification->fresh()),
+            'unread_count' => $unreadCount,
+        ], 'Notification marked as read.');
+    }
+
+    /**
+     * Mark all unread volunteer duty notifications as read.
+     */
+    public function markAllNotificationsRead(Request $request): JsonResponse
+    {
+        $volunteer = $this->requireAuthenticatedVolunteer($request);
+        if ($volunteer instanceof JsonResponse) {
+            return $volunteer;
+        }
+
+        $request->user()
+            ->unreadNotifications()
+            ->where('type', VolunteerDutyAssignedNotification::class)
+            ->update(['read_at' => now()]);
+
+        return $this->successResponse([
+            'unread_count' => 0,
+        ], 'All duty notifications marked as read.');
     }
 
     private function findVolunteerAccountByIdentifier(string $identifier): ?User

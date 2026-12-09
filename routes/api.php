@@ -131,6 +131,10 @@ Route::prefix('volunteer')->group(function () {
         Route::patch('/location', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'updateLocation'])
             ->middleware('limit.json:64');
         Route::get('/assignments', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'myAssignments']);
+        Route::post('/assignments/{id}/start-duty', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'startEmergencyDuty']);
+        Route::get('/notifications', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'notifications']);
+        Route::post('/notifications/read-all', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'markAllNotificationsRead']);
+        Route::post('/notifications/{notificationId}/read', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'markNotificationRead']);
         Route::get('/camps', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'myCamps']);
         Route::post('/reports', [\App\Http\Controllers\Api\VolunteerAssignmentController::class, 'storeReport'])
             ->middleware('limit.json:64');
@@ -187,6 +191,8 @@ Route::prefix('v1')->group(function () {
         ->middleware('throttle:public-read');
 
     Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/volunteers/nearby', [\App\Http\Controllers\Api\V1\NearbyVolunteerV1Controller::class, 'index']);
+        Route::get('/emergency-alerts/{id}/nearby-volunteers', [\App\Http\Controllers\Api\V1\NearbyVolunteerV1Controller::class, 'forAlert']);
         Route::get('/emergency-alerts', [\App\Http\Controllers\Api\EmergencyAlertController::class, 'index']);
         Route::get('/emergency-alerts/{id}', [\App\Http\Controllers\Api\EmergencyAlertController::class, 'show']);
         Route::patch('/emergency-alerts/{id}/status', [\App\Http\Controllers\Api\EmergencyAlertController::class, 'updateStatus'])
@@ -224,6 +230,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'admin'])->group(function ()
     Route::put('/disasters/{id}', [\App\Http\Controllers\AdminController::class, 'updateDisaster']);
 
     Route::get('/sos-requests', [\App\Http\Controllers\AdminController::class, 'sosRequests']);
+    Route::get('/sos-requests/{id}/nearby-volunteers', [\App\Http\Controllers\AdminController::class, 'nearbyVolunteersForSos']);
     Route::get('/sos-requests/{id}', [\App\Http\Controllers\AdminController::class, 'showSosRequest']);
     Route::patch('/sos-requests/{id}', [\App\Http\Controllers\AdminController::class, 'updateSosRequest']);
 
@@ -264,6 +271,8 @@ Route::prefix('camp-admin')->middleware(['auth:sanctum', 'camp_admin'])->group(f
     Route::post('/supply-requests', [\App\Http\Controllers\CampAdminController::class, 'storeSupplyRequest']);
 
     Route::get('/sos-requests', [\App\Http\Controllers\CampAdminController::class, 'sosMonitoring']);
+    Route::get('/sos-requests/{id}/nearby-volunteers', [\App\Http\Controllers\CampAdminController::class, 'nearbyVolunteersForSos']);
+    Route::post('/sos-requests/{id}/assign-volunteer', [\App\Http\Controllers\CampAdminController::class, 'assignVolunteerToSos']);
     Route::patch('/sos-requests/{id}/status', [\App\Http\Controllers\CampAdminController::class, 'updateSosStatus']);
     Route::get('/notifications', [\App\Http\Controllers\CampAdminController::class, 'notifications']);
     Route::post('/notifications/read-all', [\App\Http\Controllers\CampAdminController::class, 'markAllNotificationsRead']);
