@@ -81,6 +81,10 @@ export const api = {
   // 9. Organization Dashboard & Scoped Operations
   getOrganizations: () => request('/organizations'),
   getOrganizationDashboard: (orgId) => request(orgId ? `/organization/dashboard?organization_id=${orgId}` : '/organization/dashboard'),
+  getOrganizationCampDetail: (campId, orgId) =>
+    request(orgId ? `/organization/camps/${campId}?organization_id=${orgId}` : `/organization/camps/${campId}`),
+  getOrganizationVolunteerDetail: (volId, orgId) =>
+    request(orgId ? `/organization/volunteers/${volId}?organization_id=${orgId}` : `/organization/volunteers/${volId}`),
   assignVolunteer: (id, data) => request(`/organization/volunteers/${id}/assign`, { method: 'POST', body: JSON.stringify(data) }),
   updateOrgResource: (id, data) => request(`/organization/resources/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   createOrgResource: (data) => request('/organization/resources', { method: 'POST', body: JSON.stringify(data) }),

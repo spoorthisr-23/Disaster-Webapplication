@@ -23,6 +23,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Organization Dashboard & Scoped Operations
     Route::get('/organization/dashboard', [OrganizationController::class, 'dashboard']);
+    Route::get('/organization/camps/{id}', [OrganizationController::class, 'campDetail']);
+    Route::get('/organization/volunteers/{id}', [OrganizationController::class, 'volunteerDetail']);
     Route::post('/organization/volunteers/{id}/assign', [OrganizationController::class, 'assignVolunteer']);
     Route::post('/organization/resources', [OrganizationController::class, 'storeResource']);
     Route::put('/organization/resources/{id}', [OrganizationController::class, 'updateResource']);

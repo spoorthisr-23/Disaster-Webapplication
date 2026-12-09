@@ -203,4 +203,131 @@ class OrganizationMapTest extends TestCase
         $this->assertSame('assigned_shelter', $vol['coordinate_source']);
         $this->assertArrayNotHasKey('phone', $vol);
     }
+
+    public function test_organization_can_view_camp_and_volunteer_details_and_foreign_org_is_blocked(): void
+    {
+        $orgA = Organization::create([
+            'name' => 'Org Alpha Detail',
+            'type' => 'ngo',
+            'registration_number' => 'REG-DET-01',
+            'email' => 'det-a@relief.org',
+            'phone' => '111-222-3333',
+            'area' => 'Central Zone',
+            'status' => 'active',
+        ]);
+
+        $orgB = Organization::create([
+            'name' => 'Org Beta Detail',
+            'type' => 'ngo',
+            'registration_number' => 'REG-DET-02',
+            'email' => 'det-b@relief.org',
+            'phone' => '444-555-6666',
+            'area' => 'South Zone',
+            'status' => 'active',
+        ]);
+
+        $campA = Shelter::create([
+            'shelter_name' => 'Alpha Relief Camp',
+            'camp_type' => 'relief_camp',
+            'area' => 'Central Zone',
+            'address' => '12 Relief Rd',
+            'latitude' => 13.08,
+            'longitude' => 80.27,
+            'capacity' => 200,
+            'current_occupancy' => 50,
+            'status' => 'OPEN',
+            'organization_id' => $orgA->id,
+            'contact_person' => 'Camp Lead A',
+            'contact_phone' => '9990001111',
+            'has_food' => true,
+            'has_water' => true,
+            'has_medical' => true,
+        ]);
+
+        $campB = Shelter::create([
+            'shelter_name' => 'Beta Relief Camp',
+            'area' => 'South Zone',
+            'capacity' => 150,
+            'current_occupancy' => 10,
+            'status' => 'OPEN',
+            'organization_id' => $orgB->id,
+        ]);
+
+        $orgUserA = User::create([
+            'name' => 'Org Coordinator A',
+            'email' => 'orga.det@relief.org',
+            'password' => 'secret123',
+            'role' => 'organization',
+            'organization_id' => $orgA->id,
+        ]);
+
+        User::create([
+            'name' => 'Camp Head A',
+            'email' => 'campheada@relief.org',
+            'password' => 'secret123',
+            'role' => 'camp_head',
+            'organization_id' => $orgA->id,
+            'shelter_id' => $campA->shelter_id,
+        ]);
+
+        $volUserA = User::create([
+            'name' => 'Medic A',
+            'email' => 'medica@relief.org',
+            'password' => 'secret123',
+            'role' => 'volunteer',
+            'organization_id' => $orgA->id,
+            'shelter_id' => $campA->shelter_id,
+        ]);
+
+        $volA = Volunteer::create([
+            'user_id' => $volUserA->id,
+            'volunteer_code' => 'VOL-2026-5001',
+            'name' => 'Medic A',
+            'phone' => '+91-9876543210',
+            'skills' => 'First Aid, Triage',
+            'experience_years' => 5,
+            'assigned_area' => 'Central Zone',
+            'organization_id' => $orgA->id,
+            'shelter_id' => $campA->shelter_id,
+            'is_available' => true,
+            'assignment_status' => 'available',
+        ]);
+
+        $volB = Volunteer::create([
+            'volunteer_code' => 'VOL-2026-5002',
+            'name' => 'Medic B',
+            'phone' => '+91-9000099999',
+            'skills' => 'Logistics',
+            'assigned_area' => 'South Zone',
+            'organization_id' => $orgB->id,
+            'shelter_id' => $campB->shelter_id,
+            'is_available' => true,
+            'assignment_status' => 'available',
+        ]);
+
+        Sanctum::actingAs($orgUserA);
+
+        // Authorized Camp & Volunteer Details
+        $this->getJson("/api/organization/camps/{$campA->shelter_id}")
+            ->assertStatus(200)
+            ->assertJsonPath('camp.shelter_name', 'Alpha Relief Camp')
+            ->assertJsonPath('camp.address', '12 Relief Rd')
+            ->assertJsonPath('camp_admins.0.email', 'campheada@relief.org')
+            ->assertJsonPath('volunteers.0.volunteer_code', 'VOL-2026-5001');
+
+        $this->getJson("/api/organization/volunteers/{$volA->volunteer_id}")
+            ->assertStatus(200)
+            ->assertJsonPath('volunteer.volunteer_code', 'VOL-2026-5001')
+            ->assertJsonPath('volunteer.email', 'medica@relief.org')
+            ->assertJsonPath('volunteer.shelter.shelter_name', 'Alpha Relief Camp');
+
+        // Foreign Organization records blocked (403)
+        $this->getJson("/api/organization/camps/{$campB->shelter_id}")->assertStatus(403);
+        $this->getJson("/api/organization/volunteers/{$volB->volunteer_id}")->assertStatus(403);
+
+        // Non-org / Volunteer role blocked (403)
+        Sanctum::actingAs($volUserA);
+        $this->getJson("/api/organization/camps/{$campA->shelter_id}")->assertStatus(403);
+        $this->getJson("/api/organization/volunteers/{$volA->volunteer_id}")->assertStatus(403);
+    }
 }
