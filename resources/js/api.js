@@ -189,22 +189,4 @@ export const api = {
   campAdminRecommendSos: (data) =>
     request('/camp-admin/recommendations', { method: 'POST', body: JSON.stringify(data) }),
   campAdminActivities: () => request('/camp-admin/activities'),
-
-  // 13. Volunteer Portal Operations (Authenticated Volunteer)
-  volunteerDashboard: () => request('/volunteer/dashboard'),
-  volunteerNotifications: () => request('/volunteer/notifications'),
-  volunteerMarkNotificationRead: (id) => request(`/volunteer/notifications/${id}/read`, { method: 'POST' }),
-  volunteerMarkAllNotificationsRead: () => request('/volunteer/notifications/read-all', { method: 'POST' }),
-  volunteerUpdateAvailability: (data) => request('/volunteer/availability', { method: 'PATCH', body: JSON.stringify(data) }),
-  volunteerUpdateLocation: (data) => request('/volunteer/location', { method: 'PATCH', body: JSON.stringify(data) }),
-  volunteerRegeneratePin: () => request('/volunteer/pin/regenerate', { method: 'POST' }),
-  volunteerAttendanceStartDuty: () => request('/volunteer/attendance/start-duty', { method: 'POST' }),
-  volunteerAttendanceCheckOut: () => request('/volunteer/attendance/check-out', { method: 'POST' }),
-  volunteerAcceptAssignment: (id) => request(`/assignments/${id}/accept`, { method: 'PATCH' }),
-  volunteerRejectAssignment: (id, rejection_reason) =>
-    request(`/assignments/${id}/reject`, { method: 'PATCH', body: JSON.stringify({ rejection_reason }) }),
-  volunteerStartEmergencyDuty: (id) => request(`/volunteer/assignments/${id}/start-duty`, { method: 'POST' }),
-  volunteerUpdateAssignmentStatus: (id, data) =>
-    request(`/assignments/${id}/status`, { method: 'PATCH', body: JSON.stringify(data) }),
-  volunteerSubmitReport: (data) => request('/volunteer/reports', { method: 'POST', body: JSON.stringify(data) }),
 };

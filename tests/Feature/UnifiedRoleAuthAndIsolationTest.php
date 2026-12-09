@@ -189,27 +189,23 @@ class UnifiedRoleAuthAndIsolationTest extends TestCase
             ->assertJsonPath('redirect_to', '/camp-admin')
             ->assertJsonPath('user.role', 'camp_admin');
 
-        // 4. Volunteer web login -> /volunteer with volunteer_code and Sanctum token
-        $volLogin = $this->postJson('/api/login', [
+        // 4. Volunteers are mobile-only: web /api/login returns 403 directing to Android app, while /api/volunteer/login succeeds
+        $this->postJson('/api/login', [
             'email' => 'vol.maya@example.org',
             'password' => 'VolPass#123',
-        ])->assertStatus(200)
-            ->assertJsonPath('redirect_to', '/volunteer')
-            ->assertJsonPath('user.role', 'volunteer')
-            ->assertJsonPath('user.volunteer_code', 'VOL-2026-0777');
-
-        $volToken = $volLogin->json('token');
-        $this->asToken($volToken)->getJson('/api/me')
-            ->assertStatus(200)
-            ->assertJsonPath('redirect_to', '/volunteer')
-            ->assertJsonPath('user.volunteer_code', 'VOL-2026-0777');
+        ])->assertStatus(403);
 
         // Android volunteer login endpoint remains compatible
         $this->app['auth']->forgetGuards();
-        $this->postJson('/api/volunteer/login', [
+        $volMobileLogin = $this->postJson('/api/volunteer/login', [
             'identifier' => 'VOL-2026-0777',
             'password' => 'VolPass#123',
         ])->assertStatus(200)
+            ->assertJsonPath('data.volunteer.volunteer_code', 'VOL-2026-0777');
+
+        $volToken = $volMobileLogin->json('data.token');
+        $this->asToken($volToken)->getJson('/api/volunteer/dashboard')
+            ->assertStatus(200)
             ->assertJsonPath('data.volunteer.volunteer_code', 'VOL-2026-0777');
 
         // Deactivated user blocked

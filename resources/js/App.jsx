@@ -13,7 +13,6 @@ import { VolunteersView } from './components/VolunteersView';
 import { OrganizationDashboardView } from './components/OrganizationDashboardView';
 import { AdminDashboardView } from './components/admin/AdminDashboardView';
 import { CampAdminDashboardView } from './components/camp/CampAdminDashboardView';
-import { VolunteerDashboardView } from './components/volunteer/VolunteerDashboardView';
 import { CitizenPortalView } from './components/CitizenPortalView';
 import { LoginView } from './components/LoginView';
 
@@ -21,7 +20,6 @@ function resolveDefaultTabForUser(u) {
   if (u?.role === 'admin') return 'admin';
   if (u?.role === 'camp_head' || u?.role === 'camp_admin') return 'camp_admin';
   if (u?.role === 'organization') return 'organization';
-  if (u?.role === 'volunteer') return 'volunteer';
   return 'dashboard';
 }
 
@@ -29,7 +27,6 @@ function resolveDefaultPathForUser(u) {
   if (u?.role === 'admin') return '/admin';
   if (u?.role === 'camp_head' || u?.role === 'camp_admin') return '/camp-admin';
   if (u?.role === 'organization') return '/organization';
-  if (u?.role === 'volunteer') return '/volunteer';
   return '/';
 }
 
@@ -57,8 +54,6 @@ export function App() {
   const [adminSection, setAdminSection] = useState('overview');
   const [campSection, setCampSection] = useState('overview');
   const [campUnreadCount, setCampUnreadCount] = useState(0);
-  const [volunteerSection, setVolunteerSection] = useState('overview');
-  const [volunteerUnreadCount, setVolunteerUnreadCount] = useState(0);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   const [isAuthView, setIsAuthView] = useState(() => {
@@ -78,7 +73,7 @@ export function App() {
           localStorage.setItem('auth_user', JSON.stringify(res.user));
           setUser(res.user);
           setActiveTab((prev) =>
-            ['dashboard', 'camp_admin', 'admin', 'organization', 'volunteer'].includes(prev)
+            ['dashboard', 'camp_admin', 'admin', 'organization'].includes(prev)
               ? resolveDefaultTabForUser(res.user)
               : prev
           );
@@ -119,8 +114,6 @@ export function App() {
       setAdminSection('overview');
     } else if (loggedInUser?.role === 'camp_head' || loggedInUser?.role === 'camp_admin') {
       setCampSection('overview');
-    } else if (loggedInUser?.role === 'volunteer') {
-      setVolunteerSection('overview');
     } else if (loggedInUser?.role === 'organization') {
       setOrgActiveSection('overview');
     }
@@ -132,7 +125,6 @@ export function App() {
     localStorage.removeItem('auth_token');
     localStorage.removeItem('auth_user');
     setCampUnreadCount(0);
-    setVolunteerUnreadCount(0);
     setUser(null);
     setIsAuthView(true);
     window.history.pushState({}, '', '/login');
@@ -179,9 +171,6 @@ export function App() {
         campSection={campSection}
         setCampSection={setCampSection}
         campUnreadCount={campUnreadCount}
-        volunteerSection={volunteerSection}
-        setVolunteerSection={setVolunteerSection}
-        volunteerUnreadCount={volunteerUnreadCount}
       />
 
       {/* 2. Main Content Viewport */}
@@ -194,7 +183,6 @@ export function App() {
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           adminSection={adminSection}
           campSection={campSection}
-          volunteerSection={volunteerSection}
         />
 
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -210,13 +198,6 @@ export function App() {
               activeSection={campSection}
               setActiveSection={setCampSection}
               onUnreadCountChange={setCampUnreadCount}
-            />
-          )}
-          {activeTab === 'volunteer' && user?.role === 'volunteer' && (
-            <VolunteerDashboardView
-              activeSection={volunteerSection}
-              setActiveSection={setVolunteerSection}
-              onUnreadCountChange={setVolunteerUnreadCount}
             />
           )}
           {activeTab === 'organization' && user?.role === 'organization' && (

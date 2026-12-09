@@ -37,14 +37,19 @@ class AuthController extends Controller
             ], 403);
         }
 
-        $volunteer = $user->volunteer ?? ($user->isVolunteer() ? $user->resolveVolunteer() : null);
+        if ($user->isVolunteer()) {
+            return response()->json([
+                'message' => 'Volunteer accounts are mobile-only. Please sign in using the Disaster Relief Android app.',
+            ], 403);
+        }
+
         $token = $user->createToken('auth-session-token')->plainTextToken;
 
         return response()->json([
             'message' => 'Login successful.',
             'token' => $token,
             'redirect_to' => $this->resolveRedirectPath($user),
-            'user' => $this->formatAuthenticatedUser($user, $volunteer),
+            'user' => $this->formatAuthenticatedUser($user),
         ]);
     }
 
@@ -86,7 +91,6 @@ class AuthController extends Controller
             'admin' => '/admin',
             'organization' => '/organization',
             'camp_head', 'camp_admin' => '/camp-admin',
-            'volunteer' => '/volunteer',
             default => '/',
         };
     }
