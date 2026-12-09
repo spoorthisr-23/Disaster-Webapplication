@@ -3,6 +3,7 @@ import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from './AdminUi';
 import { NearbyVolunteerBadges } from '../shared/NearbyVolunteerBadges';
+import { ResourceCollectionSummary } from '../shared/ResourceCollectionSummary';
 import { HeartHandshake, UserPlus, CheckCircle2, Clock, Navigation } from 'lucide-react';
 
 export function AdminRescueSection() {
@@ -188,6 +189,7 @@ export function AdminRescueSection() {
                       </p>
                     ) : (
                       <div className="space-y-1.5">
+                        <ResourceCollectionSummary collection={nearbyByReq[req.id]?.data?.resource_collection} />
                         {nearbyByReq[req.id].data.volunteers.map((v) => (
                           <div key={v.volunteer_id} className="bg-white rounded-lg border border-[#D8DEE8] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                             <div className="space-y-0.5">

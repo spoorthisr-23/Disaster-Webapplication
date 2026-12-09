@@ -31,14 +31,7 @@ class NearbyVolunteerV1Controller extends Controller
         }
 
         $validated = $request->validated();
-        $options = [
-            'radius_km' => $validated['radius_km'] ?? null,
-            'freshness_minutes' => $validated['freshness_minutes'] ?? null,
-            'limit' => $validated['limit'] ?? null,
-            'skill' => $validated['skill'] ?? null,
-            'organization_id' => $validated['organization_id'] ?? null,
-            'shelter_id' => $validated['shelter_id'] ?? null,
-        ];
+        $options = $request->nearbyOptions();
 
         if (! empty($validated['emergency_request_id'])) {
             $sos = EmergencyRequest::with('shelter')->find((int) $validated['emergency_request_id']);
@@ -99,17 +92,8 @@ class NearbyVolunteerV1Controller extends Controller
             return $this->errorResponse('This SOS request does not belong to your assigned relief camp.', 403);
         }
 
-        $validated = $request->validated();
-
         try {
-            $result = $this->nearbyService->findNearbyForSos($sos, $user, [
-                'radius_km' => $validated['radius_km'] ?? null,
-                'freshness_minutes' => $validated['freshness_minutes'] ?? null,
-                'limit' => $validated['limit'] ?? null,
-                'skill' => $validated['skill'] ?? null,
-                'organization_id' => $validated['organization_id'] ?? null,
-                'shelter_id' => $validated['shelter_id'] ?? null,
-            ]);
+            $result = $this->nearbyService->findNearbyForSos($sos, $user, $request->nearbyOptions());
         } catch (\InvalidArgumentException $e) {
             return $this->errorResponse($e->getMessage(), 422);
         }

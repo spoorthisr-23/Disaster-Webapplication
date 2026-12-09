@@ -491,6 +491,21 @@ Volunteers use a one-time 6-digit PIN (valid for 15 minutes) verified by the Cam
 - `routing_provider` (`"osrm"`), `route_status` (`"route_available" | "route_unavailable"`), `recommendation_rank` (`int?`), `skill_match` (`bool`), `matched_skills` (`string[]`)
 - When OSRM fails or no driving route exists, `route_status` is `"route_unavailable"` and road metrics + `recommendation_rank` are `null`. See [`ANDROID_PHASE4_NEARBY_VOLUNTEERS_GUIDE.md`](ANDROID_PHASE4_NEARBY_VOLUNTEERS_GUIDE.md) for the full payload sample.
 
+### 4.11 Resource Collection Time Fields (Phase 6 Extension)
+When an SOS specifies `required_resources` (or `?required_resources[]=` & `?people_affected=` are passed), nearby-volunteer endpoints return top-level `resource_collection` plus non-breaking per-volunteer fields:
+- `assigned_collection_camp` (`{ shelter_id, shelter_name, area, latitude, longitude, is_sos_assigned_camp } | null`)
+- `resource_availability_status` (`"available" | "insufficient" | "unavailable" | "not_required"`), `requested_resources_summary` (with `requested_quantity`, `available_quantity`, `shortage_quantity`, `unit`, `status`)
+- `collection_route_status` (`"at_camp" | "route_available" | "route_unavailable" | "not_required"`), `volunteer_to_collection_camp_minutes` (`double?`), `collection_handling_minutes` (`double?`), `estimated_collection_time_minutes` (`double?`), `estimated_collection_time_seconds` (`int?`), `total_estimated_response_minutes` (`double?`)
+- When no authorized camp holds matching stock, `resource_availability_status` is `"unavailable"` and collection time fields are `null`.
+
+### 4.12 Smart Volunteer Ranking Fields (Phase 7 Extension)
+Ranks eligible volunteers from lowest to highest `Total Estimated Delivery Time = Road Travel Time + Resource Collection Time` (not by geographical distance), returning:
+- `road_travel_time_minutes` (`double?`), `road_travel_time_seconds` (`int?`)
+- `resource_collection_time_minutes` (`double?`), `resource_collection_time_seconds` (`int?`)
+- `total_estimated_delivery_time_minutes` (`double?`), `total_estimated_delivery_time_seconds` (`int?`)
+- `delivery_estimate_status` (`"estimate_available" | "estimate_unavailable"`), `recommendation_rank` (`int?`)
+- Volunteers with missing/unavailable road or collection estimates report `delivery_estimate_status: "estimate_unavailable"` (`total_estimated_delivery_time_* = null`) and sort strictly after volunteers with complete delivery estimates.
+
 ---
 
 ## 5. Error Responses & HTTP Status Codes

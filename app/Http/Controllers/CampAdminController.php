@@ -783,15 +783,8 @@ class CampAdminController extends Controller
             ], 403);
         }
 
-        $validated = $request->validated();
-
         try {
-            $result = $nearbyService->findNearbyForSos($sos, $request->user(), [
-                'radius_km' => $validated['radius_km'] ?? null,
-                'freshness_minutes' => $validated['freshness_minutes'] ?? null,
-                'limit' => $validated['limit'] ?? null,
-                'skill' => $validated['skill'] ?? null,
-            ]);
+            $result = $nearbyService->findNearbyForSos($sos, $request->user(), $request->nearbyOptions());
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -801,6 +794,7 @@ class CampAdminController extends Controller
             'sos_request' => $this->formatCampSos($sos, $camp),
             'target' => $result['target'],
             'criteria' => $result['criteria'],
+            'resource_collection' => $result['resource_collection'],
             'recommended_volunteer' => $result['recommended_volunteer'],
             'volunteers' => $result['volunteers'],
         ]);

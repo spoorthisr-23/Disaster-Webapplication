@@ -5,6 +5,7 @@ import { AdminLoadingState, AdminEmptyState, AdminBanner } from '../admin/AdminU
 import { CampMapView } from './CampMapView';
 import { CampPinVerificationSection } from './CampPinVerificationSection';
 import { NearbyVolunteerBadges } from '../shared/NearbyVolunteerBadges';
+import { ResourceCollectionSummary } from '../shared/ResourceCollectionSummary';
 import { Home, Users, UserCheck, Package, AlertTriangle, RefreshCw, Plus, Send, Activity, ArrowUpRight, Bell, MapPin, Check, Clock, Navigation } from 'lucide-react';
 
 export function CampAdminDashboardView({ activeSection = 'overview', setActiveSection, onUnreadCountChange }) {
@@ -890,7 +891,7 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-2 font-bold text-[#172033]">
                                 <Navigation className="w-3.5 h-3.5 text-emerald-600" />
-                                <span>Nearby Eligible Camp Volunteers</span>
+                                <span>Smart Ranked Camp Volunteers (Lowest Total Delivery Time)</span>
                               </div>
                               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                                 <label className="inline-flex items-center gap-1 text-[#5B6475]">
@@ -931,6 +932,8 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                               <p className="text-[11px] text-rose-700 font-medium">{nearbyBySos[r.id].error}</p>
                             ) : (
                               <>
+                                <ResourceCollectionSummary collection={nearbyBySos[r.id]?.data?.resource_collection} />
+
                                 {nearbyBySos[r.id]?.data?.recommended_volunteer ? (
                                   <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
                                     <div className="space-y-1">

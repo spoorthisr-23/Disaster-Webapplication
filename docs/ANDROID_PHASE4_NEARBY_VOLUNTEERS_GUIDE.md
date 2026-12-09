@@ -45,6 +45,9 @@
 | `freshness_minutes` | int | `30` (`VOLUNTEER_LOCATION_FRESHNESS_MINUTES`) | Live GPS age cutoff before falling back to camp (`1..1440`) |
 | `limit` | int | `25` | Max results returned (`1..100`) |
 | `skill` | string | — | Optional substring filter on `volunteer.skills` |
+| `required_resources[]` | string[] | SOS `required_resources` | Override requested resource items for Phase 6 collection estimation |
+| `people_affected` | int | SOS `people_affected` | Scale default requested quantity (`units_per_person * people_affected`) |
+| `resource_quantities[key]` | int | — | Optional explicit unit count per resource key |
 
 **Response (`200 OK`):**
 ```json
@@ -78,6 +81,21 @@
       "route_unavailable_count": 0,
       "returned_count": 3
     },
+    "resource_collection": {
+      "status": "available",
+      "has_requested_resources": true,
+      "collection_camp": {
+        "shelter_id": 4,
+        "shelter_name": "Highland Heights Recreation Center",
+        "is_sos_assigned_camp": true
+      },
+      "collection_handling_minutes": 9.5,
+      "total_requested_units": 2,
+      "total_available_units": 2,
+      "total_shortage_units": 0,
+      "camp_to_sos_travel_minutes": 4.5,
+      "camp_to_sos_distance_km": 2.1
+    },
     "recommended_volunteer": {
       "volunteer_id": 4001,
       "volunteer_code": "VOL-2026-4001",
@@ -91,13 +109,27 @@
       "road_distance_km": 0.65,
       "estimated_travel_time_minutes": 1.8,
       "estimated_travel_time_seconds": 108,
+      "road_travel_time_minutes": 1.8,
+      "road_travel_time_seconds": 108,
       "routing_provider": "osrm",
       "route_status": "route_available",
       "recommendation_rank": 1,
+      "resource_availability_status": "available",
+      "collection_route_status": "route_available",
+      "volunteer_to_collection_camp_minutes": 3.2,
+      "collection_handling_minutes": 9.5,
+      "estimated_collection_time_minutes": 12.7,
+      "estimated_collection_time_seconds": 762,
+      "resource_collection_time_minutes": 12.7,
+      "resource_collection_time_seconds": 762,
+      "total_estimated_delivery_time_minutes": 14.5,
+      "total_estimated_delivery_time_seconds": 870,
+      "delivery_estimate_status": "estimate_available",
+      "total_estimated_response_minutes": 17.2,
       "location_source": "live_gps",
       "gps_status": "fresh",
       "is_recommended": true,
-      "recommendation_reason": "Fastest suitable volunteer (1.8 min ETA, 0.65 km road via Live GPS; Skill Match: medical).",
+      "recommendation_reason": "Lowest total delivery time (14.5 min = 1.8 min road + 12.7 min collection via Live GPS; Skill Match: medical).",
       "current_location": {
         "latitude": 12.974,
         "longitude": 77.5968,

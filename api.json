@@ -1638,6 +1638,47 @@
                                 "null"
                             ]
                         }
+                    },
+                    {
+                        "name": "required_resources[]",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "array",
+                                "null"
+                            ],
+                            "items": {
+                                "type": "string",
+                                "maxLength": 100
+                            }
+                        }
+                    },
+                    {
+                        "name": "people_affected",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 100000
+                        }
+                    },
+                    {
+                        "name": "resource_quantities[]",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "array",
+                                "null"
+                            ],
+                            "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100000
+                            }
+                        }
                     }
                 ],
                 "responses": {
@@ -1721,6 +1762,10 @@
                                                 "routing_provider": {
                                                     "type": "string"
                                                 },
+                                                "ranking_strategy": {
+                                                    "type": "string",
+                                                    "const": "smart_total_delivery_time"
+                                                },
                                                 "total_candidates_checked": {
                                                     "type": "integer"
                                                 },
@@ -1742,6 +1787,12 @@
                                                 "route_unavailable_count": {
                                                     "type": "integer"
                                                 },
+                                                "complete_delivery_estimates_count": {
+                                                    "type": "integer"
+                                                },
+                                                "incomplete_delivery_estimates_count": {
+                                                    "type": "integer"
+                                                },
                                                 "returned_count": {
                                                     "type": "integer"
                                                 }
@@ -1752,6 +1803,7 @@
                                                 "cutoff_at",
                                                 "skill_filter",
                                                 "routing_provider",
+                                                "ranking_strategy",
                                                 "total_candidates_checked",
                                                 "excluded_unavailable",
                                                 "excluded_missing_coordinates",
@@ -1759,7 +1811,166 @@
                                                 "excluded_outside_radius",
                                                 "routable_count",
                                                 "route_unavailable_count",
+                                                "complete_delivery_estimates_count",
+                                                "incomplete_delivery_estimates_count",
                                                 "returned_count"
+                                            ]
+                                        },
+                                        "resource_collection": {
+                                            "type": "object",
+                                            "properties": {
+                                                "status": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "available",
+                                                        "insufficient",
+                                                        "unavailable",
+                                                        "not_required"
+                                                    ]
+                                                },
+                                                "has_requested_resources": {
+                                                    "type": "boolean"
+                                                },
+                                                "collection_camp": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "shelter_id": {
+                                                            "type": "string"
+                                                        },
+                                                        "shelter_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "area": {
+                                                            "type": "string"
+                                                        },
+                                                        "latitude": {
+                                                            "type": [
+                                                                "number",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "longitude": {
+                                                            "type": [
+                                                                "number",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "is_sos_assigned_camp": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "organization_id": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "shelter_id",
+                                                        "shelter_name",
+                                                        "area",
+                                                        "latitude",
+                                                        "longitude",
+                                                        "is_sos_assigned_camp",
+                                                        "organization_id"
+                                                    ]
+                                                },
+                                                "collection_handling_minutes": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "total_requested_units": {
+                                                    "type": "number"
+                                                },
+                                                "total_available_units": {
+                                                    "type": "integer",
+                                                    "const": 0
+                                                },
+                                                "total_shortage_units": {
+                                                    "type": "number"
+                                                },
+                                                "requested_resources": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "array"
+                                                        },
+                                                        {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "resource": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "requested_quantity": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "available_quantity": {
+                                                                        "type": "integer",
+                                                                        "const": 0
+                                                                    },
+                                                                    "shortage_quantity": {},
+                                                                    "matched_inventory_item": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "unit": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "status": {
+                                                                        "type": "string",
+                                                                        "enum": [
+                                                                            "unavailable",
+                                                                            "available",
+                                                                            "insufficient"
+                                                                        ]
+                                                                    },
+                                                                    "camp_shelter_id": {
+                                                                        "type": "integer"
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "resource",
+                                                                    "requested_quantity",
+                                                                    "available_quantity",
+                                                                    "shortage_quantity",
+                                                                    "matched_inventory_item",
+                                                                    "unit",
+                                                                    "status",
+                                                                    "camp_shelter_id"
+                                                                ]
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                "camp_to_sos_travel_minutes": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "camp_to_sos_distance_km": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "status",
+                                                "has_requested_resources",
+                                                "collection_camp",
+                                                "collection_handling_minutes",
+                                                "total_requested_units",
+                                                "total_available_units",
+                                                "total_shortage_units",
+                                                "requested_resources",
+                                                "camp_to_sos_travel_minutes",
+                                                "camp_to_sos_distance_km"
                                             ]
                                         },
                                         "recommended_volunteer": {},
@@ -1771,6 +1982,7 @@
                                     "required": [
                                         "target",
                                         "criteria",
+                                        "resource_collection",
                                         "recommended_volunteer",
                                         "volunteers"
                                     ]
@@ -7144,6 +7356,47 @@
                                 "null"
                             ]
                         }
+                    },
+                    {
+                        "name": "required_resources[]",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "array",
+                                "null"
+                            ],
+                            "items": {
+                                "type": "string",
+                                "maxLength": 100
+                            }
+                        }
+                    },
+                    {
+                        "name": "people_affected",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 100000
+                        }
+                    },
+                    {
+                        "name": "resource_quantities[]",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "array",
+                                "null"
+                            ],
+                            "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100000
+                            }
+                        }
                     }
                 ],
                 "responses": {
@@ -7548,6 +7801,10 @@
                                                 "routing_provider": {
                                                     "type": "string"
                                                 },
+                                                "ranking_strategy": {
+                                                    "type": "string",
+                                                    "const": "smart_total_delivery_time"
+                                                },
                                                 "total_candidates_checked": {
                                                     "type": "integer"
                                                 },
@@ -7569,6 +7826,12 @@
                                                 "route_unavailable_count": {
                                                     "type": "integer"
                                                 },
+                                                "complete_delivery_estimates_count": {
+                                                    "type": "integer"
+                                                },
+                                                "incomplete_delivery_estimates_count": {
+                                                    "type": "integer"
+                                                },
                                                 "returned_count": {
                                                     "type": "integer"
                                                 }
@@ -7579,6 +7842,7 @@
                                                 "cutoff_at",
                                                 "skill_filter",
                                                 "routing_provider",
+                                                "ranking_strategy",
                                                 "total_candidates_checked",
                                                 "excluded_unavailable",
                                                 "excluded_missing_coordinates",
@@ -7586,7 +7850,166 @@
                                                 "excluded_outside_radius",
                                                 "routable_count",
                                                 "route_unavailable_count",
+                                                "complete_delivery_estimates_count",
+                                                "incomplete_delivery_estimates_count",
                                                 "returned_count"
+                                            ]
+                                        },
+                                        "resource_collection": {
+                                            "type": "object",
+                                            "properties": {
+                                                "status": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "available",
+                                                        "insufficient",
+                                                        "unavailable",
+                                                        "not_required"
+                                                    ]
+                                                },
+                                                "has_requested_resources": {
+                                                    "type": "boolean"
+                                                },
+                                                "collection_camp": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "shelter_id": {
+                                                            "type": "string"
+                                                        },
+                                                        "shelter_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "area": {
+                                                            "type": "string"
+                                                        },
+                                                        "latitude": {
+                                                            "type": [
+                                                                "number",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "longitude": {
+                                                            "type": [
+                                                                "number",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "is_sos_assigned_camp": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "organization_id": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "shelter_id",
+                                                        "shelter_name",
+                                                        "area",
+                                                        "latitude",
+                                                        "longitude",
+                                                        "is_sos_assigned_camp",
+                                                        "organization_id"
+                                                    ]
+                                                },
+                                                "collection_handling_minutes": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "total_requested_units": {
+                                                    "type": "number"
+                                                },
+                                                "total_available_units": {
+                                                    "type": "integer",
+                                                    "const": 0
+                                                },
+                                                "total_shortage_units": {
+                                                    "type": "number"
+                                                },
+                                                "requested_resources": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "array"
+                                                        },
+                                                        {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "resource": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "requested_quantity": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "available_quantity": {
+                                                                        "type": "integer",
+                                                                        "const": 0
+                                                                    },
+                                                                    "shortage_quantity": {},
+                                                                    "matched_inventory_item": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "unit": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "status": {
+                                                                        "type": "string",
+                                                                        "enum": [
+                                                                            "unavailable",
+                                                                            "available",
+                                                                            "insufficient"
+                                                                        ]
+                                                                    },
+                                                                    "camp_shelter_id": {
+                                                                        "type": "integer"
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "resource",
+                                                                    "requested_quantity",
+                                                                    "available_quantity",
+                                                                    "shortage_quantity",
+                                                                    "matched_inventory_item",
+                                                                    "unit",
+                                                                    "status",
+                                                                    "camp_shelter_id"
+                                                                ]
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                "camp_to_sos_travel_minutes": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "camp_to_sos_distance_km": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "status",
+                                                "has_requested_resources",
+                                                "collection_camp",
+                                                "collection_handling_minutes",
+                                                "total_requested_units",
+                                                "total_available_units",
+                                                "total_shortage_units",
+                                                "requested_resources",
+                                                "camp_to_sos_travel_minutes",
+                                                "camp_to_sos_distance_km"
                                             ]
                                         },
                                         "recommended_volunteer": {},
@@ -7600,6 +8023,7 @@
                                         "sos_request",
                                         "target",
                                         "criteria",
+                                        "resource_collection",
                                         "recommended_volunteer",
                                         "volunteers"
                                     ]
@@ -22485,6 +22909,47 @@
                                 "null"
                             ]
                         }
+                    },
+                    {
+                        "name": "required_resources[]",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "array",
+                                "null"
+                            ],
+                            "items": {
+                                "type": "string",
+                                "maxLength": 100
+                            }
+                        }
+                    },
+                    {
+                        "name": "people_affected",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 100000
+                        }
+                    },
+                    {
+                        "name": "resource_quantities[]",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "array",
+                                "null"
+                            ],
+                            "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100000
+                            }
+                        }
                     }
                 ],
                 "responses": {
@@ -22578,6 +23043,10 @@
                                                         "routing_provider": {
                                                             "type": "string"
                                                         },
+                                                        "ranking_strategy": {
+                                                            "type": "string",
+                                                            "const": "smart_total_delivery_time"
+                                                        },
                                                         "total_candidates_checked": {
                                                             "type": "integer"
                                                         },
@@ -22599,6 +23068,12 @@
                                                         "route_unavailable_count": {
                                                             "type": "integer"
                                                         },
+                                                        "complete_delivery_estimates_count": {
+                                                            "type": "integer"
+                                                        },
+                                                        "incomplete_delivery_estimates_count": {
+                                                            "type": "integer"
+                                                        },
                                                         "returned_count": {
                                                             "type": "integer"
                                                         }
@@ -22609,6 +23084,7 @@
                                                         "cutoff_at",
                                                         "skill_filter",
                                                         "routing_provider",
+                                                        "ranking_strategy",
                                                         "total_candidates_checked",
                                                         "excluded_unavailable",
                                                         "excluded_missing_coordinates",
@@ -22616,7 +23092,166 @@
                                                         "excluded_outside_radius",
                                                         "routable_count",
                                                         "route_unavailable_count",
+                                                        "complete_delivery_estimates_count",
+                                                        "incomplete_delivery_estimates_count",
                                                         "returned_count"
+                                                    ]
+                                                },
+                                                "resource_collection": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "status": {
+                                                            "type": "string",
+                                                            "enum": [
+                                                                "available",
+                                                                "insufficient",
+                                                                "unavailable",
+                                                                "not_required"
+                                                            ]
+                                                        },
+                                                        "has_requested_resources": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "collection_camp": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "properties": {
+                                                                "shelter_id": {
+                                                                    "type": "string"
+                                                                },
+                                                                "shelter_name": {
+                                                                    "type": "string"
+                                                                },
+                                                                "area": {
+                                                                    "type": "string"
+                                                                },
+                                                                "latitude": {
+                                                                    "type": [
+                                                                        "number",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "longitude": {
+                                                                    "type": [
+                                                                        "number",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "is_sos_assigned_camp": {
+                                                                    "type": "boolean"
+                                                                },
+                                                                "organization_id": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "shelter_id",
+                                                                "shelter_name",
+                                                                "area",
+                                                                "latitude",
+                                                                "longitude",
+                                                                "is_sos_assigned_camp",
+                                                                "organization_id"
+                                                            ]
+                                                        },
+                                                        "collection_handling_minutes": {
+                                                            "type": [
+                                                                "number",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "total_requested_units": {
+                                                            "type": "number"
+                                                        },
+                                                        "total_available_units": {
+                                                            "type": "integer",
+                                                            "const": 0
+                                                        },
+                                                        "total_shortage_units": {
+                                                            "type": "number"
+                                                        },
+                                                        "requested_resources": {
+                                                            "anyOf": [
+                                                                {
+                                                                    "type": "array"
+                                                                },
+                                                                {
+                                                                    "type": "array",
+                                                                    "items": {
+                                                                        "type": "object",
+                                                                        "properties": {
+                                                                            "resource": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "requested_quantity": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "available_quantity": {
+                                                                                "type": "integer",
+                                                                                "const": 0
+                                                                            },
+                                                                            "shortage_quantity": {},
+                                                                            "matched_inventory_item": {
+                                                                                "type": [
+                                                                                    "string",
+                                                                                    "null"
+                                                                                ]
+                                                                            },
+                                                                            "unit": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "status": {
+                                                                                "type": "string",
+                                                                                "enum": [
+                                                                                    "unavailable",
+                                                                                    "available",
+                                                                                    "insufficient"
+                                                                                ]
+                                                                            },
+                                                                            "camp_shelter_id": {
+                                                                                "type": "integer"
+                                                                            }
+                                                                        },
+                                                                        "required": [
+                                                                            "resource",
+                                                                            "requested_quantity",
+                                                                            "available_quantity",
+                                                                            "shortage_quantity",
+                                                                            "matched_inventory_item",
+                                                                            "unit",
+                                                                            "status",
+                                                                            "camp_shelter_id"
+                                                                        ]
+                                                                    }
+                                                                }
+                                                            ]
+                                                        },
+                                                        "camp_to_sos_travel_minutes": {
+                                                            "type": [
+                                                                "number",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "camp_to_sos_distance_km": {
+                                                            "type": [
+                                                                "number",
+                                                                "null"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "status",
+                                                        "has_requested_resources",
+                                                        "collection_camp",
+                                                        "collection_handling_minutes",
+                                                        "total_requested_units",
+                                                        "total_available_units",
+                                                        "total_shortage_units",
+                                                        "requested_resources",
+                                                        "camp_to_sos_travel_minutes",
+                                                        "camp_to_sos_distance_km"
                                                     ]
                                                 },
                                                 "recommended_volunteer": {},
@@ -22628,6 +23263,7 @@
                                             "required": [
                                                 "target",
                                                 "criteria",
+                                                "resource_collection",
                                                 "recommended_volunteer",
                                                 "volunteers"
                                             ]
@@ -22862,6 +23498,47 @@
                                 "null"
                             ]
                         }
+                    },
+                    {
+                        "name": "required_resources[]",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "array",
+                                "null"
+                            ],
+                            "items": {
+                                "type": "string",
+                                "maxLength": 100
+                            }
+                        }
+                    },
+                    {
+                        "name": "people_affected",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 100000
+                        }
+                    },
+                    {
+                        "name": "resource_quantities[]",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "array",
+                                "null"
+                            ],
+                            "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100000
+                            }
+                        }
                     }
                 ],
                 "responses": {
@@ -22955,6 +23632,10 @@
                                                         "routing_provider": {
                                                             "type": "string"
                                                         },
+                                                        "ranking_strategy": {
+                                                            "type": "string",
+                                                            "const": "smart_total_delivery_time"
+                                                        },
                                                         "total_candidates_checked": {
                                                             "type": "integer"
                                                         },
@@ -22976,6 +23657,12 @@
                                                         "route_unavailable_count": {
                                                             "type": "integer"
                                                         },
+                                                        "complete_delivery_estimates_count": {
+                                                            "type": "integer"
+                                                        },
+                                                        "incomplete_delivery_estimates_count": {
+                                                            "type": "integer"
+                                                        },
                                                         "returned_count": {
                                                             "type": "integer"
                                                         }
@@ -22986,6 +23673,7 @@
                                                         "cutoff_at",
                                                         "skill_filter",
                                                         "routing_provider",
+                                                        "ranking_strategy",
                                                         "total_candidates_checked",
                                                         "excluded_unavailable",
                                                         "excluded_missing_coordinates",
@@ -22993,7 +23681,166 @@
                                                         "excluded_outside_radius",
                                                         "routable_count",
                                                         "route_unavailable_count",
+                                                        "complete_delivery_estimates_count",
+                                                        "incomplete_delivery_estimates_count",
                                                         "returned_count"
+                                                    ]
+                                                },
+                                                "resource_collection": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "status": {
+                                                            "type": "string",
+                                                            "enum": [
+                                                                "available",
+                                                                "insufficient",
+                                                                "unavailable",
+                                                                "not_required"
+                                                            ]
+                                                        },
+                                                        "has_requested_resources": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "collection_camp": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "properties": {
+                                                                "shelter_id": {
+                                                                    "type": "string"
+                                                                },
+                                                                "shelter_name": {
+                                                                    "type": "string"
+                                                                },
+                                                                "area": {
+                                                                    "type": "string"
+                                                                },
+                                                                "latitude": {
+                                                                    "type": [
+                                                                        "number",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "longitude": {
+                                                                    "type": [
+                                                                        "number",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "is_sos_assigned_camp": {
+                                                                    "type": "boolean"
+                                                                },
+                                                                "organization_id": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "shelter_id",
+                                                                "shelter_name",
+                                                                "area",
+                                                                "latitude",
+                                                                "longitude",
+                                                                "is_sos_assigned_camp",
+                                                                "organization_id"
+                                                            ]
+                                                        },
+                                                        "collection_handling_minutes": {
+                                                            "type": [
+                                                                "number",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "total_requested_units": {
+                                                            "type": "number"
+                                                        },
+                                                        "total_available_units": {
+                                                            "type": "integer",
+                                                            "const": 0
+                                                        },
+                                                        "total_shortage_units": {
+                                                            "type": "number"
+                                                        },
+                                                        "requested_resources": {
+                                                            "anyOf": [
+                                                                {
+                                                                    "type": "array"
+                                                                },
+                                                                {
+                                                                    "type": "array",
+                                                                    "items": {
+                                                                        "type": "object",
+                                                                        "properties": {
+                                                                            "resource": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "requested_quantity": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "available_quantity": {
+                                                                                "type": "integer",
+                                                                                "const": 0
+                                                                            },
+                                                                            "shortage_quantity": {},
+                                                                            "matched_inventory_item": {
+                                                                                "type": [
+                                                                                    "string",
+                                                                                    "null"
+                                                                                ]
+                                                                            },
+                                                                            "unit": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "status": {
+                                                                                "type": "string",
+                                                                                "enum": [
+                                                                                    "unavailable",
+                                                                                    "available",
+                                                                                    "insufficient"
+                                                                                ]
+                                                                            },
+                                                                            "camp_shelter_id": {
+                                                                                "type": "integer"
+                                                                            }
+                                                                        },
+                                                                        "required": [
+                                                                            "resource",
+                                                                            "requested_quantity",
+                                                                            "available_quantity",
+                                                                            "shortage_quantity",
+                                                                            "matched_inventory_item",
+                                                                            "unit",
+                                                                            "status",
+                                                                            "camp_shelter_id"
+                                                                        ]
+                                                                    }
+                                                                }
+                                                            ]
+                                                        },
+                                                        "camp_to_sos_travel_minutes": {
+                                                            "type": [
+                                                                "number",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "camp_to_sos_distance_km": {
+                                                            "type": [
+                                                                "number",
+                                                                "null"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "status",
+                                                        "has_requested_resources",
+                                                        "collection_camp",
+                                                        "collection_handling_minutes",
+                                                        "total_requested_units",
+                                                        "total_available_units",
+                                                        "total_shortage_units",
+                                                        "requested_resources",
+                                                        "camp_to_sos_travel_minutes",
+                                                        "camp_to_sos_distance_km"
                                                     ]
                                                 },
                                                 "recommended_volunteer": {},
@@ -23005,6 +23852,7 @@
                                             "required": [
                                                 "target",
                                                 "criteria",
+                                                "resource_collection",
                                                 "recommended_volunteer",
                                                 "volunteers"
                                             ]

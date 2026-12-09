@@ -739,17 +739,8 @@ class AdminController extends Controller
             return response()->json(['message' => 'Emergency request not found.'], 404);
         }
 
-        $validated = $request->validated();
-
         try {
-            $result = $nearbyService->findNearbyForSos($sos, $request->user(), [
-                'radius_km' => $validated['radius_km'] ?? null,
-                'freshness_minutes' => $validated['freshness_minutes'] ?? null,
-                'limit' => $validated['limit'] ?? null,
-                'skill' => $validated['skill'] ?? null,
-                'organization_id' => $validated['organization_id'] ?? null,
-                'shelter_id' => $validated['shelter_id'] ?? null,
-            ]);
+            $result = $nearbyService->findNearbyForSos($sos, $request->user(), $request->nearbyOptions());
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
