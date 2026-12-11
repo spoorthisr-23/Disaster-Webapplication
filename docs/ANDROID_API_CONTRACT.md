@@ -506,6 +506,10 @@ Ranks eligible volunteers from lowest to highest `Total Estimated Delivery Time 
 - `delivery_estimate_status` (`"estimate_available" | "estimate_unavailable"`), `recommendation_rank` (`int?`)
 - Volunteers with missing/unavailable road or collection estimates report `delivery_estimate_status: "estimate_unavailable"` (`total_estimated_delivery_time_* = null`) and sort strictly after volunteers with complete delivery estimates.
 
+### 4.13 Unified Volunteer Dashboard & Duty Assignment DTO (Phases 8–9)
+- `GET /api/volunteer/dashboard` (`data.assignments[]`) and `GET /api/volunteer/assignments` (`data[]`) share the exact same assignment serializer (`VolunteerDispatchService::formatAssignment()`), guaranteeing `emergency_request.tracking_code`, `latitude`, `longitude`, `location_name`, `navigation_url`, and `required_resources` are present in both responses.
+- Transitioning an assignment to `completed` or `cancelled` via `PATCH /api/assignments/{id}/status` resets `volunteer.is_available = true`, `assignment_status = "available"`, and `current_activity = null`, while syncing linked SOS status (`resolved` or `pending`) in `GET /api/v1/sos-requests/{trackingCode}`.
+
 ---
 
 ## 5. Error Responses & HTTP Status Codes

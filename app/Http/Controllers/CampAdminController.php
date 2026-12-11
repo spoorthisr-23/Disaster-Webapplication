@@ -948,7 +948,7 @@ class CampAdminController extends Controller
                 ->whereIn('status', ['assigned', 'accepted', 'in_progress'])
                 ->exists();
 
-        if (! $hasActiveRescue && ! (bool) $volunteer->is_available) {
+        if (! $hasActiveRescue && (! (bool) $volunteer->is_available || in_array($activeVolStatus, ['offline', 'unavailable'], true))) {
             return response()->json([
                 'message' => 'Selected volunteer is currently unavailable.',
             ], 422);

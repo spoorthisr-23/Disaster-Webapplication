@@ -9,11 +9,13 @@
 
 ---
 
-## What Changed for Android Across Phases 3–7
+## What Changed for Android Across Phases 3–9
 
-- **Affected Member App (Phases 2–3):** Submit SOS with GPS coordinates, `required_resources[]`, and `people_affected`; poll tracking status every `10–15s` until `resolved` / `cancelled` / `rejected`.
-- **Volunteer App (Phases 4–7):**
-  - Keep sending live GPS via `PATCH /api/volunteer/location` and availability via `PATCH /api/volunteer/availability` — the backend now uses your GPS (or camp fallback if stale/missing), OSRM road travel time (Phase 5), camp inventory collection time (Phase 6), and Smart Total Delivery Time Ranking (Phase 7) on the Camp Admin portal to choose the fastest volunteer.
+- **Affected Member App (Phases 2–3 & 9):** Submit SOS with GPS coordinates, `required_resources[]`, and `people_affected`; retry safely using idempotent `client_message_id` (`200` with `duplicate: true`); poll `GET /api/v1/sos-requests/{trackingCode}` every `10–15s` to observe live status transitions (`pending → assigned → accepted → in_progress → resolved`, plus `status_history[]` & `assigned_volunteer_code`) and stop polling on `resolved`, `cancelled`, or `rejected`.
+- **Volunteer App (Phases 4–9):**
+  - Keep sending live GPS via `PATCH /api/volunteer/location` and availability via `PATCH /api/volunteer/availability` — the backend uses your GPS (or camp fallback if stale/missing), OSRM road travel time (Phase 5), camp inventory collection time (Phase 6), Smart Total Delivery Time Ranking (Phase 7), and Camp Admin final approval + conflict protection (Phase 8).
+  - Both `GET /api/volunteer/dashboard` (`data.assignments[]`) and `GET /api/volunteer/assignments` (`data[]`) now return the **exact same assignment DTO structure** (`emergency_request.tracking_code`, `latitude`, `longitude`, `navigation_url`, `required_resources`, `status`).
+  - Completing or cancelling an emergency assignment (`PATCH /api/assignments/{id}/status`) cleanly frees the volunteer (`is_available = true`, `assignment_status = "available"`, `current_activity = null`) and syncs `status = "resolved"` back to the Affected Member's tracking feed.
   - Only **actual SOS emergency dispatches** (when Camp Admin clicks **Approve & Assign Volunteer** on SOS Monitoring) generate `VolunteerDutyAssignedNotification` items in `GET /api/volunteer/notifications`. Internal camp chores (`Assign Camp Task`) do **not** appear in SOS Duty Notifications.
   - All mobile endpoints use the unified response envelope: `{ "success": true|false, "message": "...", "data": ..., "errors": null|object }`.
 

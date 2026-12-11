@@ -179,4 +179,49 @@ class VolunteerDispatchService
             'created_at' => $notification->created_at?->toIso8601String(),
         ];
     }
+
+    /**
+     * Format a VolunteerAssignment record consistently for volunteer dashboard, list, and status endpoints.
+     *
+     * @return array<string, mixed>
+     */
+    public function formatAssignment(VolunteerAssignment $assignment): array
+    {
+        return [
+            'id' => $assignment->id,
+            'volunteer_id' => $assignment->volunteer_id,
+            'assignment_type' => $assignment->assignment_type,
+            'status' => $assignment->status,
+            'notes' => $assignment->notes,
+            'rejection_reason' => $assignment->rejection_reason,
+            'assigned_at' => $assignment->assigned_at?->toIso8601String(),
+            'responded_at' => $assignment->responded_at?->toIso8601String(),
+            'completed_at' => $assignment->completed_at?->toIso8601String(),
+            'emergency_request' => $assignment->emergencyRequest ? [
+                'id' => $assignment->emergencyRequest->id,
+                'tracking_code' => $assignment->emergencyRequest->request_number,
+                'emergency_type' => $assignment->emergencyRequest->emergency_type ?? $assignment->emergencyRequest->request_type,
+                'alert_type' => $assignment->emergencyRequest->request_type,
+                'priority' => $assignment->emergencyRequest->priority,
+                'description' => $assignment->emergencyRequest->description,
+                'people_affected' => (int) ($assignment->emergencyRequest->people_affected ?? 1),
+                'required_resources' => $assignment->emergencyRequest->required_resources ?? [],
+                'location_name' => $assignment->emergencyRequest->location_name,
+                'shelter_id' => $assignment->emergencyRequest->shelter_id,
+                'status' => $assignment->emergencyRequest->status,
+                'latitude' => $assignment->emergencyRequest->latitude !== null ? (float) $assignment->emergencyRequest->latitude : null,
+                'longitude' => $assignment->emergencyRequest->longitude !== null ? (float) $assignment->emergencyRequest->longitude : null,
+                'navigation_url' => ($assignment->emergencyRequest->latitude !== null && $assignment->emergencyRequest->longitude !== null)
+                    ? sprintf('https://www.google.com/maps/dir/?api=1&destination=%s,%s', (float) $assignment->emergencyRequest->latitude, (float) $assignment->emergencyRequest->longitude)
+                    : null,
+            ] : null,
+            'shelter' => $assignment->shelter ? [
+                'shelter_id' => $assignment->shelter->shelter_id,
+                'shelter_name' => $assignment->shelter->shelter_name,
+                'camp_type' => $assignment->shelter->camp_type ?? 'shelter',
+                'area' => $assignment->shelter->area,
+                'status' => $assignment->shelter->status,
+            ] : null,
+        ];
+    }
 }

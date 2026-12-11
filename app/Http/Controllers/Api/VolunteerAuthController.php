@@ -369,8 +369,11 @@ class VolunteerAuthController extends Controller
 
         $assignments = VolunteerAssignment::with(['shelter', 'emergencyRequest'])
             ->where('volunteer_id', $volunteer->volunteer_id)
+            ->orderByDesc('assigned_at')
             ->orderByDesc('id')
-            ->get();
+            ->get()
+            ->map(fn ($a) => $this->dispatchService->formatAssignment($a))
+            ->values();
 
         return $this->successResponse([
             'volunteer' => $this->formatVolunteerPayload($request->user(), $volunteer),

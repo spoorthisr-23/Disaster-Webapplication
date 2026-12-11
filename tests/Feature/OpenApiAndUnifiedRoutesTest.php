@@ -40,10 +40,17 @@ class OpenApiAndUnifiedRoutesTest extends TestCase
         $this->assertArrayHasKey('/camp-admin/notifications/read-all', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/camp-admin/sos-requests/{id}/nearby-volunteers', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/camp-admin/sos-requests/{id}/assign-volunteer', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/camp-admin/volunteers/{id}', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/camp-admin/assignments', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/v1/volunteers/nearby', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/v1/emergency-alerts/{id}/nearby-volunteers', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/volunteer/notifications', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/volunteer/dashboard', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/volunteer/assignments', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/volunteer/assignments/{id}/start-duty', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/assignments/{id}/accept', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/assignments/{id}/reject', $spec['paths'] ?? []);
+        $this->assertArrayHasKey('/assignments/{id}/status', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/volunteer/login', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/organization/shelter-requests', $spec['paths'] ?? []);
         $this->assertArrayHasKey('/organization/camps', $spec['paths'] ?? []);
