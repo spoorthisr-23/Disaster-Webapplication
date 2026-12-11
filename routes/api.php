@@ -244,6 +244,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'admin'])->group(function ()
     Route::get('/overview', [\App\Http\Controllers\AdminController::class, 'overview']);
 
     Route::get('/organizations', [\App\Http\Controllers\AdminController::class, 'organizations']);
+    Route::post('/organizations', [\App\Http\Controllers\AdminController::class, 'storeOrganization'])->middleware('limit.json:64');
     Route::get('/organizations/{id}', [\App\Http\Controllers\AdminController::class, 'showOrganization']);
     Route::patch('/organizations/{id}/status', [\App\Http\Controllers\AdminController::class, 'updateOrganizationStatus']);
 
@@ -284,7 +285,9 @@ Route::prefix('camp-admin')->middleware(['auth:sanctum', 'camp_admin'])->group(f
     Route::post('/occupancy/request-capacity', [\App\Http\Controllers\CampAdminController::class, 'requestCapacity']);
 
     Route::get('/volunteers', [\App\Http\Controllers\CampAdminController::class, 'volunteers']);
+    Route::get('/volunteers/{id}', [\App\Http\Controllers\CampAdminController::class, 'showVolunteer']);
     Route::post('/volunteers/{id}/tasks', [\App\Http\Controllers\CampAdminController::class, 'storeTask']);
+    Route::get('/assignments', [\App\Http\Controllers\CampAdminController::class, 'assignments']);
 
     Route::post('/verify', [\App\Http\Controllers\CampAdminController::class, 'verifyIdentity'])
         ->middleware('throttle:camp-verify');

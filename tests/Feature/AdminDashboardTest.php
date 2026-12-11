@@ -429,4 +429,120 @@ class AdminDashboardTest extends TestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors(['phone']);
     }
+
+    public function test_admin_can_create_organization_and_optional_coordinator(): void
+    {
+        $actors = $this->seedActors();
+        $adminToken = $actors['admin']->createToken('admin')->plainTextToken;
+
+        // 1. Create organization without coordinator account
+        $orgOnly = $this->asToken($adminToken)
+            ->postJson('/api/admin/organizations', [
+                'name' => 'Mercy Medical Corps',
+                'type' => 'hospital',
+                'registration_number' => 'HOSP-2026-88',
+                'email' => 'ops@mercymedical.org',
+                'phone' => '+91-9876511111',
+                'area' => 'West Zone',
+                'status' => 'active',
+                'description' => 'Emergency trauma and field hospital unit',
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('organization.name', 'Mercy Medical Corps')
+            ->assertJsonPath('organization.type', 'hospital')
+            ->assertJsonPath('organization.registration_number', 'HOSP-2026-88')
+            ->assertJsonPath('organization.status', 'active')
+            ->assertJsonPath('coordinator_user', null);
+
+        $orgOnlyId = $orgOnly->json('organization.id');
+        $this->assertDatabaseHas('organizations', [
+            'id' => $orgOnlyId,
+            'registration_number' => 'HOSP-2026-88',
+            'email' => 'ops@mercymedical.org',
+        ]);
+        $this->assertDatabaseHas('admin_activity_logs', [
+            'action' => 'organization_created',
+            'entity_type' => 'organization',
+            'entity_id' => (string) $orgOnlyId,
+        ]);
+
+        // 2. Create organization with initial coordinator account
+        $withCoord = $this->asToken($adminToken)
+            ->postJson('/api/admin/organizations', [
+                'name' => 'Coastal Rescue Alliance',
+                'type' => 'rescue_agency',
+                'registration_number' => 'RES-2026-99',
+                'email' => 'contact@coastalrescue.org',
+                'phone' => '+91-9876522222',
+                'area' => 'Coastal District',
+                'status' => 'pending_verification',
+                'create_coordinator' => true,
+                'coordinator_name' => 'Capt. Vikram Rao',
+                'coordinator_email' => 'vikram@coastalrescue.org',
+                'coordinator_password' => 'RescuePass#123',
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('organization.status', 'pending_verification')
+            ->assertJsonPath('coordinator_user.role', 'organization')
+            ->assertJsonPath('coordinator_user.email', 'vikram@coastalrescue.org');
+
+        $coastalOrgId = $withCoord->json('organization.id');
+        $this->assertSame($coastalOrgId, $withCoord->json('coordinator_user.organization_id'));
+
+        // Coordinator can log in via /api/login and access org dashboard
+        $this->app['auth']->forgetGuards();
+        $coordLogin = $this->postJson('/api/login', [
+            'email' => 'vikram@coastalrescue.org',
+            'password' => 'RescuePass#123',
+        ])
+            ->assertStatus(200)
+            ->assertJsonPath('user.role', 'organization')
+            ->assertJsonPath('user.organization_id', $coastalOrgId);
+
+        $this->asToken($coordLogin->json('token'))
+            ->getJson('/api/organization/dashboard')
+            ->assertStatus(200)
+            ->assertJsonPath('organization.id', $coastalOrgId);
+    }
+
+    public function test_admin_create_organization_enforces_authorization_and_uniqueness(): void
+    {
+        $actors = $this->seedActors();
+        $adminToken = $actors['admin']->createToken('admin')->plainTextToken;
+        $orgToken = $actors['orgUser']->createToken('org')->plainTextToken;
+        $campToken = $actors['campAdmin']->createToken('camp')->plainTextToken;
+        $volToken = $actors['volunteerUser']->createToken('vol')->plainTextToken;
+
+        $payload = [
+            'name' => 'Unauthorized Org',
+            'type' => 'ngo',
+            'registration_number' => 'NGO-UNAUTH-01',
+            'email' => 'unauth@example.org',
+            'phone' => '9999999999',
+            'area' => 'North Zone',
+        ];
+
+        $this->postJson('/api/admin/organizations', $payload)->assertStatus(401);
+        $this->asToken($orgToken)->postJson('/api/admin/organizations', $payload)->assertStatus(403);
+        $this->asToken($campToken)->postJson('/api/admin/organizations', $payload)->assertStatus(403);
+        $this->asToken($volToken)->postJson('/api/admin/organizations', $payload)->assertStatus(403);
+
+        // Duplicate registration_number, organization email, and coordinator email rejected
+        $this->app['auth']->forgetGuards();
+        $this->asToken($adminToken)
+            ->postJson('/api/admin/organizations', [
+                'name' => 'Duplicate Org',
+                'type' => 'ngo',
+                'registration_number' => 'RC-2026-01',
+                'email' => 'rc@example.org',
+                'phone' => '9000010000',
+                'area' => 'Central Zone',
+                'create_coordinator' => true,
+                'coordinator_name' => 'Dup Coord',
+                'coordinator_email' => 'org@example.org',
+                'coordinator_password' => 'CoordPass#123',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['registration_number', 'email', 'coordinator_email']);
+    }
 }

@@ -117,6 +117,8 @@ export const api = {
   // 11. Admin Command Center Operations
   adminOverview: () => request('/admin/overview'),
   adminOrganizations: (params = '') => request(`/admin/organizations${params}`),
+  adminCreateOrganization: (payload) =>
+    request('/admin/organizations', { method: 'POST', body: JSON.stringify(payload) }),
   adminOrganizationDetail: (id) => request(`/admin/organizations/${id}`),
   adminUpdateOrganizationStatus: (id, status) =>
     request(`/admin/organizations/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
@@ -158,6 +160,8 @@ export const api = {
   campAdminRequestCapacity: (data) =>
     request('/camp-admin/occupancy/request-capacity', { method: 'POST', body: JSON.stringify(data) }),
   campAdminVolunteers: () => request('/camp-admin/volunteers'),
+  campAdminVolunteerDetail: (volunteerId) => request(`/camp-admin/volunteers/${volunteerId}`),
+  campAdminAssignments: () => request('/camp-admin/assignments'),
   campAdminAssignTask: (volunteerId, data) =>
     request(`/camp-admin/volunteers/${volunteerId}/tasks`, { method: 'POST', body: JSON.stringify(data) }),
   campAdminVerifyIdentity: (data) =>

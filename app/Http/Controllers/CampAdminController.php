@@ -294,6 +294,108 @@ class CampAdminController extends Controller
     }
 
     /**
+     * Inspect full profile, availability, live GPS, and assignment history for a camp-authorized volunteer.
+     */
+    public function showVolunteer(Request $request, int $id): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+
+        /** @var Volunteer|null $volunteer */
+        $volunteer = Volunteer::with([
+            'user:id,email,is_active',
+            'organization:id,name',
+            'shelter:shelter_id,shelter_name,area,latitude,longitude',
+            'assignments' => fn ($q) => $q->with(['emergencyRequest:id,request_number,emergency_type,location_name,priority,status', 'assignedByUser:id,name'])
+                ->orderByDesc('id')
+                ->limit(15),
+        ])->find($id);
+
+        if (! $volunteer) {
+            return response()->json(['message' => 'Volunteer not found.'], 404);
+        }
+
+        if (! $this->verificationService->isVolunteerAuthorizedForCamp($volunteer, $camp)) {
+            return response()->json([
+                'message' => 'Volunteer is not assigned or authorized for your relief camp.',
+            ], 403);
+        }
+
+        $activeAtt = VolunteerAttendance::where('volunteer_id', $volunteer->volunteer_id)
+            ->where('shelter_id', $camp->shelter_id)
+            ->whereIn('status', ['checked_in', 'on_duty'])
+            ->latest('id')
+            ->first();
+
+        return response()->json([
+            'camp' => $this->formatCamp($camp),
+            'volunteer' => [
+                'volunteer_id' => $volunteer->volunteer_id,
+                'volunteer_code' => $volunteer->volunteer_code ?? ('VOL-' . $volunteer->volunteer_id),
+                'name' => $volunteer->name,
+                'email' => $volunteer->user?->email,
+                'is_account_active' => $volunteer->user ? (bool) $volunteer->user->is_active : true,
+                'phone' => $volunteer->phone,
+                'skills' => $volunteer->skills,
+                'experience_years' => (int) ($volunteer->experience_years ?? 0),
+                'assigned_area' => $volunteer->assigned_area,
+                'is_available' => (bool) $volunteer->is_available,
+                'assignment_status' => $volunteer->assignment_status,
+                'current_activity' => $volunteer->current_activity,
+                'current_latitude' => $volunteer->current_latitude !== null ? (float) $volunteer->current_latitude : null,
+                'current_longitude' => $volunteer->current_longitude !== null ? (float) $volunteer->current_longitude : null,
+                'location_shared_at' => $volunteer->location_shared_at?->toIso8601String(),
+                'organization' => $volunteer->organization ? [
+                    'id' => $volunteer->organization->id,
+                    'name' => $volunteer->organization->name,
+                ] : null,
+                'registered_camp' => $volunteer->shelter ? [
+                    'shelter_id' => $volunteer->shelter->shelter_id,
+                    'shelter_name' => $volunteer->shelter->shelter_name,
+                    'area' => $volunteer->shelter->area,
+                ] : null,
+                'active_attendance' => $activeAtt ? $this->verificationService->formatAttendance($activeAtt) : null,
+                'recent_assignments' => $this->formatAssignmentHistoryCollection($volunteer->assignments),
+            ],
+        ]);
+    }
+
+    /**
+     * List emergency SOS assignment history strictly scoped to the Camp Admin's relief camp.
+     */
+    public function assignments(Request $request): JsonResponse
+    {
+        $camp = $this->resolveAssignedCamp($request);
+        $campId = (int) $camp->shelter_id;
+
+        /** @var \Illuminate\Database\Eloquent\Collection<int, VolunteerAssignment> $rows */
+        $rows = VolunteerAssignment::with([
+            'volunteer:volunteer_id,volunteer_code,name,phone,skills',
+            'emergencyRequest:id,request_number,emergency_type,priority,location_name,status,shelter_id',
+            'assignedByUser:id,name',
+        ])
+            ->where('assignment_type', 'emergency_request')
+            ->where(function ($q) use ($campId) {
+                $q->where('shelter_id', $campId)
+                    ->orWhereHas('emergencyRequest', fn ($sq) => $sq->where('shelter_id', $campId));
+            })
+            ->orderByDesc('id')
+            ->get();
+
+        $formatted = $this->formatAssignmentHistoryCollection($rows->all());
+        $active = array_values(array_filter(
+            $formatted,
+            fn (array $a): bool => in_array($a['status'], ['assigned', 'accepted', 'in_progress'], true)
+        ));
+
+        return response()->json([
+            'camp' => $this->formatCamp($camp),
+            'total_count' => count($formatted),
+            'active_assignments' => $active,
+            'assignment_history' => $formatted,
+        ]);
+    }
+
+    /**
      * Assign a camp-level task strictly to a volunteer linked to this camp.
      */
     public function storeTask(Request $request, int $volunteerId): JsonResponse
@@ -833,7 +935,20 @@ class CampAdminController extends Controller
             ], 403);
         }
 
-        if (($volunteer->user && $volunteer->user->is_active === false) || ! (bool) $volunteer->is_available) {
+        if ($volunteer->user && $volunteer->user->is_active === false) {
+            return response()->json([
+                'message' => 'Selected volunteer is currently unavailable.',
+            ], 422);
+        }
+
+        $activeVolStatus = strtolower(trim((string) ($volunteer->assignment_status ?? 'available')));
+        $hasActiveRescue = in_array($activeVolStatus, ['assigned', 'accepted', 'in_progress'], true)
+            || VolunteerAssignment::where('volunteer_id', $volunteer->volunteer_id)
+                ->where('assignment_type', 'emergency_request')
+                ->whereIn('status', ['assigned', 'accepted', 'in_progress'])
+                ->exists();
+
+        if (! $hasActiveRescue && ! (bool) $volunteer->is_available) {
             return response()->json([
                 'message' => 'Selected volunteer is currently unavailable.',
             ], 422);
@@ -849,15 +964,24 @@ class CampAdminController extends Controller
                     : "Approved and dispatched by Camp Admin ({$camp->shelter_name}).",
                 $camp
             );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 409);
         }
 
-        $freshSos = $sos->fresh(['disasterEvent', 'shelter', 'statusHistories']);
+        $freshSos = $sos->fresh([
+            'disasterEvent',
+            'shelter',
+            'assignedVolunteer',
+            'statusHistories',
+            'assignments.volunteer',
+            'assignments.assignedByUser',
+        ]);
 
         return response()->json([
             'message' => "Volunteer {$volunteer->name} approved and notified for {$freshSos->request_number}.",
-            'assignment' => $assignment,
+            'assignment' => $this->formatAssignmentHistoryRow($assignment),
             'sos_request' => $this->formatCampSos($freshSos, $camp),
         ], 201);
     }
@@ -1079,7 +1203,9 @@ class CampAdminController extends Controller
 
     private function fetchRelevantSosCollection(Shelter $camp, bool $includeCancelled = false, bool $withHistories = true)
     {
-        $relations = $withHistories ? ['disasterEvent', 'statusHistories'] : ['disasterEvent'];
+        $relations = $withHistories
+            ? ['disasterEvent', 'assignedVolunteer', 'statusHistories', 'assignments.volunteer', 'assignments.assignedByUser']
+            : ['disasterEvent', 'assignedVolunteer'];
 
         $rows = EmergencyRequest::with($relations)
             ->where('shelter_id', (int) $camp->shelter_id)
@@ -1156,6 +1282,19 @@ class CampAdminController extends Controller
             'updated_at' => $r->updated_at?->toIso8601String(),
             'cancelled_at' => $r->cancelled_at?->toIso8601String(),
             'cancellation_reason' => $r->cancellation_reason,
+            'assigned_volunteer_id' => $r->assigned_volunteer_id,
+            'assigned_volunteer' => $r->relationLoaded('assignedVolunteer') && $r->assignedVolunteer ? [
+                'volunteer_id' => $r->assignedVolunteer->volunteer_id,
+                'volunteer_code' => $r->assignedVolunteer->volunteer_code ?? ('VOL-' . $r->assignedVolunteer->volunteer_id),
+                'name' => $r->assignedVolunteer->name,
+                'phone' => $r->assignedVolunteer->phone,
+                'skills' => $r->assignedVolunteer->skills,
+            ] : null,
+            'assignment_history' => $r->relationLoaded('assignments')
+                ? $this->formatAssignmentHistoryCollection(
+                    $r->assignments->where('assignment_type', 'emergency_request')->sortByDesc('id')
+                )
+                : [],
             'status_histories' => $r->relationLoaded('statusHistories')
                 ? $r->statusHistories->map(fn ($h) => [
                     'from_status' => $h->from_status,
@@ -1221,6 +1360,20 @@ class CampAdminController extends Controller
             ];
         }
 
+        foreach (VolunteerAssignment::with(['volunteer', 'emergencyRequest'])
+            ->where('assignment_type', 'emergency_request')
+            ->where('shelter_id', $campId)
+            ->orderByDesc('id')
+            ->limit($secondaryLimit)
+            ->get() as $assign) {
+            $items[] = [
+                'id' => 'sos-assign-' . $assign->id,
+                'category' => 'sos_assignment',
+                'summary' => "SOS {$assign->emergencyRequest?->request_number}: {$assign->volunteer?->name} ({$assign->status}).",
+                'timestamp' => ($assign->completed_at ?? $assign->responded_at ?? $assign->assigned_at ?? $assign->created_at)?->toIso8601String(),
+            ];
+        }
+
         usort($items, function ($a, $b) {
             $ta = $a['timestamp'] ? Carbon::parse($a['timestamp'])->getTimestamp() : 0;
             $tb = $b['timestamp'] ? Carbon::parse($b['timestamp'])->getTimestamp() : 0;
@@ -1229,6 +1382,46 @@ class CampAdminController extends Controller
         });
 
         return array_slice($items, 0, 50);
+    }
+
+    private function formatAssignmentHistoryRow(VolunteerAssignment $a): array
+    {
+        return [
+            'id' => $a->id,
+            'volunteer_id' => $a->volunteer_id,
+            'volunteer_code' => $a->volunteer?->volunteer_code ?? ('VOL-' . $a->volunteer_id),
+            'volunteer_name' => $a->volunteer?->name,
+            'volunteer_phone' => $a->volunteer?->phone,
+            'emergency_request_id' => $a->emergency_request_id,
+            'tracking_code' => $a->emergencyRequest?->request_number,
+            'emergency_type' => $a->emergencyRequest?->emergency_type,
+            'location_name' => $a->emergencyRequest?->location_name,
+            'shelter_id' => $a->shelter_id,
+            'assignment_type' => $a->assignment_type,
+            'status' => $a->status,
+            'notes' => $a->notes,
+            'rejection_reason' => $a->rejection_reason,
+            'assigned_by' => $a->assigned_by,
+            'assigned_by_name' => $a->assignedByUser?->name,
+            'assigned_at' => $a->assigned_at?->toIso8601String(),
+            'responded_at' => $a->responded_at?->toIso8601String(),
+            'completed_at' => $a->completed_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function formatAssignmentHistoryCollection(iterable $rows): array
+    {
+        $items = [];
+        foreach ($rows as $row) {
+            if ($row instanceof VolunteerAssignment) {
+                $items[] = $this->formatAssignmentHistoryRow($row);
+            }
+        }
+
+        return $items;
     }
 
     private function formatCamp(Shelter $camp): array

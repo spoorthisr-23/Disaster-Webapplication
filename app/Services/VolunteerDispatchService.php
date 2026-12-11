@@ -14,6 +14,10 @@ class VolunteerDispatchService
 {
     private const ACTIVE_RESCUE_STATUSES = ['assigned', 'accepted', 'in_progress'];
 
+    private const TERMINAL_SOS_STATUSES = ['resolved', 'completed', 'cancelled', 'rejected'];
+
+    private const BUSY_VOLUNTEER_STATUSES = ['assigned', 'accepted', 'in_progress', 'busy', 'offline', 'unavailable'];
+
     public function __construct(private readonly EmergencyAlertService $alertService)
     {
     }
@@ -21,6 +25,7 @@ class VolunteerDispatchService
     /**
      * Atomically assign a volunteer to an emergency SOS request and notify the volunteer with location details.
      *
+     * @throws \InvalidArgumentException when the SOS request is in a terminal state (422).
      * @throws \RuntimeException when the volunteer or emergency request already has an active assignment (409).
      */
     public function assignVolunteerToEmergency(
@@ -30,17 +35,9 @@ class VolunteerDispatchService
         ?string $notes = null,
         ?Shelter $camp = null
     ): VolunteerAssignment {
-        $volunteerBusy = VolunteerAssignment::where('volunteer_id', $volunteer->volunteer_id)
-            ->where('assignment_type', 'emergency_request')
-            ->whereIn('status', self::ACTIVE_RESCUE_STATUSES)
-            ->exists();
-
-        $requestBusy = VolunteerAssignment::where('emergency_request_id', $alert->id)
-            ->whereIn('status', self::ACTIVE_RESCUE_STATUSES)
-            ->exists();
-
-        if ($volunteerBusy || $requestBusy) {
-            throw new \RuntimeException('Conflict: either the volunteer or emergency request already has an active assignment.');
+        $alertStatus = strtolower(trim((string) $alert->status));
+        if (in_array($alertStatus, self::TERMINAL_SOS_STATUSES, true)) {
+            throw new \InvalidArgumentException("Cannot assign a volunteer to an SOS request with status '{$alertStatus}'.");
         }
 
         $alert->loadMissing('shelter');
@@ -48,9 +45,36 @@ class VolunteerDispatchService
 
         /** @var VolunteerAssignment $assignment */
         $assignment = DB::transaction(function () use ($volunteer, $alert, $assignedBy, $notes, $resolvedCamp) {
+            $lockedVolunteer = Volunteer::where('volunteer_id', $volunteer->volunteer_id)->lockForUpdate()->firstOrFail();
+            $lockedAlert = EmergencyRequest::where('id', $alert->id)->lockForUpdate()->firstOrFail();
+
+            $lockedAlertStatus = strtolower(trim((string) $lockedAlert->status));
+            if (in_array($lockedAlertStatus, self::TERMINAL_SOS_STATUSES, true)) {
+                throw new \InvalidArgumentException("Cannot assign a volunteer to an SOS request with status '{$lockedAlertStatus}'.");
+            }
+
+            $volunteerBusy = VolunteerAssignment::where('volunteer_id', $lockedVolunteer->volunteer_id)
+                ->where('assignment_type', 'emergency_request')
+                ->whereIn('status', self::ACTIVE_RESCUE_STATUSES)
+                ->exists();
+
+            $volStatus = strtolower(trim((string) ($lockedVolunteer->assignment_status ?? 'available')));
+            if ($volunteerBusy || ! (bool) $lockedVolunteer->is_available || in_array($volStatus, self::BUSY_VOLUNTEER_STATUSES, true)) {
+                throw new \RuntimeException('Conflict: the selected volunteer already has an active assignment or is unavailable.');
+            }
+
+            $requestBusy = VolunteerAssignment::where('emergency_request_id', $lockedAlert->id)
+                ->where('assignment_type', 'emergency_request')
+                ->whereIn('status', self::ACTIVE_RESCUE_STATUSES)
+                ->exists();
+
+            if ($requestBusy) {
+                throw new \RuntimeException('Conflict: this emergency request already has an active volunteer assignment.');
+            }
+
             $assignment = VolunteerAssignment::create([
-                'volunteer_id' => $volunteer->volunteer_id,
-                'emergency_request_id' => $alert->id,
+                'volunteer_id' => $lockedVolunteer->volunteer_id,
+                'emergency_request_id' => $lockedAlert->id,
                 'shelter_id' => $resolvedCamp?->shelter_id,
                 'assigned_by' => $assignedBy->id,
                 'assignment_type' => 'emergency_request',
@@ -59,30 +83,36 @@ class VolunteerDispatchService
                 'assigned_at' => now(),
             ]);
 
-            $alert->update([
-                'assigned_volunteer_id' => $volunteer->volunteer_id,
-                'organization_id' => $alert->organization_id ?? $volunteer->organization_id,
+            $lockedAlert->update([
+                'assigned_volunteer_id' => $lockedVolunteer->volunteer_id,
+                'organization_id' => $lockedAlert->organization_id ?? $lockedVolunteer->organization_id,
             ]);
 
-            if (in_array(strtolower((string) $alert->status), ['submitted', 'pending', 'pending_approval', 'processing'], true)) {
+            if (in_array($lockedAlertStatus, ['submitted', 'pending', 'pending_approval', 'processing'], true)) {
                 $this->alertService->transitionStatus(
-                    $alert,
+                    $lockedAlert,
                     'assigned',
                     $assignedBy->id,
-                    'Assigned to volunteer ' . ($volunteer->name ?: ($volunteer->volunteer_code ?? '#' . $volunteer->volunteer_id)) . '.'
+                    'Assigned to volunteer ' . ($lockedVolunteer->name ?: ($lockedVolunteer->volunteer_code ?? '#' . $lockedVolunteer->volunteer_id)) . '.'
                 );
             }
 
-            $volunteer->update([
+            $lockedVolunteer->update([
                 'is_available' => false,
                 'assignment_status' => 'assigned',
-                'current_activity' => 'Assigned to ' . $alert->request_number,
+                'current_activity' => 'Assigned to ' . $lockedAlert->request_number,
             ]);
 
-            return $assignment->fresh(['volunteer.user', 'emergencyRequest.shelter', 'shelter']);
+            return $assignment->fresh(['volunteer.user', 'emergencyRequest.shelter', 'shelter', 'assignedByUser']);
         });
 
-        $this->notifyVolunteerForDuty($volunteer, $assignment, $alert->fresh(['shelter']), $resolvedCamp, $assignedBy->name);
+        $this->notifyVolunteerForDuty(
+            $volunteer->fresh(['user']),
+            $assignment,
+            $alert->fresh(['shelter']),
+            $resolvedCamp,
+            $assignedBy->name
+        );
 
         return $assignment;
     }

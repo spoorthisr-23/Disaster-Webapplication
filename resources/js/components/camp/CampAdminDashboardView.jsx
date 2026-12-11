@@ -4,9 +4,10 @@ import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from '../admin/AdminUi';
 import { CampMapView } from './CampMapView';
 import { CampPinVerificationSection } from './CampPinVerificationSection';
+import { CampVolunteerDetailPanel } from './CampVolunteerDetailPanel';
 import { NearbyVolunteerBadges } from '../shared/NearbyVolunteerBadges';
 import { ResourceCollectionSummary } from '../shared/ResourceCollectionSummary';
-import { Home, Users, UserCheck, Package, AlertTriangle, RefreshCw, Plus, Send, Activity, ArrowUpRight, Bell, MapPin, Check, Clock, Navigation } from 'lucide-react';
+import { Home, Users, UserCheck, Package, AlertTriangle, RefreshCw, Plus, Send, Activity, ArrowUpRight, Bell, MapPin, Check, Clock, Navigation, Eye, History } from 'lucide-react';
 
 export function CampAdminDashboardView({ activeSection = 'overview', setActiveSection, onUnreadCountChange }) {
   const [overview, setOverview] = useState(null);
@@ -24,6 +25,10 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
   const [nearbyBySos, setNearbyBySos] = useState({});
   const [nearbyParams, setNearbyParams] = useState({ radius_km: '50', freshness_minutes: '30' });
   const [assigningSosVol, setAssigningSosVol] = useState({});
+  const [selectedVolBySos, setSelectedVolBySos] = useState({});
+  const [assignmentNotesBySos, setAssignmentNotesBySos] = useState({});
+  const [volunteerDetailState, setVolunteerDetailState] = useState({ open: false, loading: false, error: null, data: null, volunteerId: null, sosId: null });
+  const [campAssignmentsData, setCampAssignmentsData] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [refreshingSos, setRefreshingSos] = useState(false);
@@ -121,7 +126,12 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
         setOccupancyData(res);
         setOccInput(String(res.camp?.current_occupancy ?? 0));
       } else if (activeSection === 'volunteers') {
-        setVolunteersData(await api.campAdminVolunteers());
+        const [volsRes, assignRes] = await Promise.all([
+          api.campAdminVolunteers(),
+          api.campAdminAssignments(),
+        ]);
+        setVolunteersData(volsRes);
+        setCampAssignmentsData(assignRes);
       } else if (activeSection === 'resources') {
         setResourcesData(await api.campAdminResources());
       } else if (activeSection === 'requests') {
@@ -245,15 +255,51 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
     }
   };
 
-  const handleApproveAndAssignVolunteer = async (sosId, volunteerId) => {
+  const handleViewVolunteerDetails = async (volunteerId, sosId = null) => {
+    setVolunteerDetailState({
+      open: true,
+      loading: true,
+      error: null,
+      data: null,
+      volunteerId,
+      sosId,
+    });
+    try {
+      const res = await api.campAdminVolunteerDetail(volunteerId);
+      setVolunteerDetailState({
+        open: true,
+        loading: false,
+        error: null,
+        data: res,
+        volunteerId,
+        sosId,
+      });
+    } catch (err) {
+      setVolunteerDetailState({
+        open: true,
+        loading: false,
+        error: err.message || 'Unable to load volunteer details.',
+        data: null,
+        volunteerId,
+        sosId,
+      });
+    }
+  };
+
+  const handleApproveAndAssignVolunteer = async (sosId, volunteerId, customNotes = null) => {
     setError(null);
     setSuccess(null);
     setAssigningSosVol((prev) => ({ ...prev, [sosId]: volunteerId }));
     try {
-      const res = await api.campAdminAssignVolunteer(sosId, {
-        volunteer_id: volunteerId,
-      });
+      const payload = { volunteer_id: volunteerId };
+      const noteText = typeof customNotes === 'string' ? customNotes.trim() : '';
+      if (noteText) {
+        payload.notes = noteText;
+      }
+      const res = await api.campAdminAssignVolunteer(sosId, payload);
       setSuccess(res.message || 'Volunteer approved and notified.');
+      setSelectedVolBySos((prev) => ({ ...prev, [sosId]: null }));
+      setAssignmentNotesBySos((prev) => ({ ...prev, [sosId]: '' }));
       await fetchSosSilent();
       await handleFindNearbyVolunteers(sosId);
     } catch (err) {
@@ -536,20 +582,70 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                           <th className="px-3 py-2">Check-In</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {volunteersData.volunteers.map((v) => (
-                          <tr key={v.volunteer_id}>
-                            <td className="px-3 py-2.5 font-bold text-[#172033]">{v.name} ({v.volunteer_code})</td>
-                            <td className="px-3 py-2.5 text-[#5B6475]">{v.phone} · {v.skills}</td>
-                            <td className="px-3 py-2.5"><StatusBadge status={v.is_available ? 'available' : 'assigned'} label={v.assignment_status} /></td>
-                            <td className="px-3 py-2.5">{v.active_attendance ? <StatusBadge status="in_progress" label={v.active_attendance.status_label} /> : 'Not checked in'}</td>
-                          </tr>
+                        <tbody className="divide-y divide-slate-100">
+                          {volunteersData.volunteers.map((v) => (
+                            <tr key={v.volunteer_id}>
+                              <td className="px-3 py-2.5 font-bold text-[#172033]">{v.name} ({v.volunteer_code})</td>
+                              <td className="px-3 py-2.5 text-[#5B6475]">{v.phone} · {v.skills}</td>
+                              <td className="px-3 py-2.5"><StatusBadge status={v.is_available ? 'available' : 'assigned'} label={v.assignment_status} /></td>
+                              <td className="px-3 py-2.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {v.active_attendance ? <StatusBadge status="in_progress" label={v.active_attendance.status_label} /> : <span>Not checked in</span>}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleViewVolunteerDetails(v.volunteer_id)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[#D8DEE8] text-[11px] font-semibold text-[#172033] hover:bg-slate-50 cursor-pointer"
+                                  >
+                                    <Eye className="w-3 h-3" /> Details
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {volunteerDetailState.open && volunteerDetailState.sosId === null && (
+                  <CampVolunteerDetailPanel
+                    detailState={volunteerDetailState}
+                    onClose={() => setVolunteerDetailState({ open: false, loading: false, error: null, data: null, volunteerId: null, sosId: null })}
+                  />
+                )}
+
+                {campAssignmentsData && (
+                  <div className="bg-white rounded-2xl border border-[#D8DEE8] p-5 space-y-3">
+                    <h3 className="text-sm font-bold text-[#172033] flex items-center gap-2">
+                      <History className="w-4 h-4 text-blue-600" />
+                      Camp SOS Assignment History ({campAssignmentsData.total_count ?? 0})
+                    </h3>
+                    {(campAssignmentsData.assignment_history || []).length === 0 ? (
+                      <p className="text-xs text-[#5B6475]">No emergency SOS volunteer assignments recorded for this camp yet.</p>
+                    ) : (
+                      <div className="divide-y divide-slate-100">
+                        {campAssignmentsData.assignment_history.map((a) => (
+                          <div key={a.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div>
+                              <span className="font-bold text-[#172033]">{a.tracking_code || `SOS #${a.emergency_request_id}`}</span>
+                              <span className="text-[#5B6475]"> · {a.volunteer_name} ({a.volunteer_code})</span>
+                              {a.assigned_by_name && <span className="text-[#5B6475]"> · Assigned by {a.assigned_by_name}</span>}
+                              {a.notes && <p className="text-[11px] text-[#5B6475] mt-0.5">{a.notes}</p>}
+                              {a.rejection_reason && <p className="text-[11px] text-rose-700 mt-0.5">Rejected: {a.rejection_reason}</p>}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <StatusBadge status={a.status} />
+                              <span className="text-[11px] text-[#5B6475]">
+                                {a.assigned_at ? new Date(a.assigned_at).toLocaleString() : '—'}
+                              </span>
+                            </div>
+                          </div>
                         ))}
-                      </tbody>
-                    </table>
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
 
               <form
                 onSubmit={async (e) => {
@@ -819,6 +915,50 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                           </div>
                         </div>
 
+                        {r.assigned_volunteer && (
+                          <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <div>
+                              <span className="font-bold text-[#172033]">Assigned Responder: </span>
+                              <span className="font-semibold text-blue-900">
+                                {r.assigned_volunteer.name} ({r.assigned_volunteer.volunteer_code})
+                              </span>
+                              {r.assigned_volunteer.phone ? <span className="text-[#5B6475]"> · {r.assigned_volunteer.phone}</span> : null}
+                              {r.assigned_volunteer.skills ? <span className="text-[#5B6475]"> · {r.assigned_volunteer.skills}</span> : null}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleViewVolunteerDetails(r.assigned_volunteer.volunteer_id, r.id)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 font-semibold hover:bg-blue-50 cursor-pointer"
+                            >
+                              <Eye className="w-3 h-3" /> View Volunteer
+                            </button>
+                          </div>
+                        )}
+
+                        {Array.isArray(r.assignment_history) && r.assignment_history.length > 0 && (
+                          <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-[11px]">
+                            <div className="flex items-center gap-1.5 font-bold text-[#172033]">
+                              <History className="w-3.5 h-3.5 text-slate-600" />
+                              <span>Assignment History ({r.assignment_history.length})</span>
+                            </div>
+                            <div className="space-y-1">
+                              {r.assignment_history.map((hist) => (
+                                <div key={hist.id} className="flex flex-wrap items-center justify-between gap-2 text-[#5B6475]">
+                                  <span>
+                                    <strong className="text-[#172033]">{hist.volunteer_name || `#${hist.volunteer_id}`}</strong>
+                                    {hist.notes ? ` — ${hist.notes}` : ''}
+                                    {hist.rejection_reason ? ` (Rejected: ${hist.rejection_reason})` : ''}
+                                  </span>
+                                  <span className="flex items-center gap-1.5">
+                                    <StatusBadge status={hist.status} />
+                                    <span>{hist.assigned_at ? new Date(hist.assigned_at).toLocaleString() : '—'}</span>
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {nextOptions.length > 0 && (
                           <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
                             <span className="font-semibold text-[#172033]">Update Status:</span>
@@ -947,16 +1087,25 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                                         {nearbyBySos[r.id].data.recommended_volunteer.phone ? ` · ${nearbyBySos[r.id].data.recommended_volunteer.phone}` : ''}
                                       </p>
                                     </div>
-                                    <button
-                                      type="button"
-                                      disabled={Boolean(assigningSosVol[r.id])}
-                                      onClick={() => handleApproveAndAssignVolunteer(r.id, nearbyBySos[r.id].data.recommended_volunteer.volunteer_id)}
-                                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                                    >
-                                      {assigningSosVol[r.id] === nearbyBySos[r.id].data.recommended_volunteer.volunteer_id
-                                        ? 'Assigning...'
-                                        : 'Approve & Assign Volunteer'}
-                                    </button>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleViewVolunteerDetails(nearbyBySos[r.id].data.recommended_volunteer.volunteer_id, r.id)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-semibold hover:bg-emerald-100 cursor-pointer"
+                                      >
+                                        <Eye className="w-3.5 h-3.5" /> Details
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(assigningSosVol[r.id]) || Boolean(r.assigned_volunteer_id && ['assigned', 'accepted', 'in_progress'].includes(String(r.status).toLowerCase()))}
+                                        onClick={() => handleApproveAndAssignVolunteer(r.id, nearbyBySos[r.id].data.recommended_volunteer.volunteer_id, assignmentNotesBySos[r.id])}
+                                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                                      >
+                                        {assigningSosVol[r.id] === nearbyBySos[r.id].data.recommended_volunteer.volunteer_id
+                                          ? 'Assigning...'
+                                          : 'Approve & Assign Volunteer'}
+                                      </button>
+                                    </div>
                                   </div>
                                 ) : (nearbyBySos[r.id]?.data?.volunteers || []).length > 0 ? (
                                   <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-medium">
@@ -972,28 +1121,103 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                                   </p>
                                 ) : (
                                   <div className="space-y-1.5">
-                                    {nearbyBySos[r.id].data.volunteers.map((v) => (
-                                      <div key={v.volunteer_id} className="bg-white rounded-lg border border-[#D8DEE8] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                                        <div className="space-y-0.5">
-                                          <NearbyVolunteerBadges volunteer={v} highlightRecommended={false} />
-                                          <p className="text-[11px] text-[#5B6475]">
-                                            {(v.current_location || v.effective_location)?.label}
-                                            {' · '}Skills: {v.skills || 'General Relief'}
-                                            {' · '}Phone: {v.phone || '—'}
-                                            {v.route_status === 'route_unavailable' ? ' · Road route unavailable (no travel time estimate)' : ''}
-                                          </p>
-                                        </div>
-                                        <button
-                                          type="button"
-                                          disabled={Boolean(assigningSosVol[r.id])}
-                                          onClick={() => handleApproveAndAssignVolunteer(r.id, v.volunteer_id)}
-                                          className="px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 font-semibold hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
+                                    {nearbyBySos[r.id].data.volunteers.map((v) => {
+                                      const isSelected = selectedVolBySos[r.id] === v.volunteer_id;
+                                      const hasActiveAssignment = Boolean(r.assigned_volunteer_id && ['assigned', 'accepted', 'in_progress'].includes(String(r.status).toLowerCase()));
+                                      return (
+                                        <div
+                                          key={v.volunteer_id}
+                                          className={`bg-white rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 ${
+                                            isSelected ? 'border-blue-500 ring-1 ring-blue-200' : 'border-[#D8DEE8]'
+                                          }`}
                                         >
-                                          {assigningSosVol[r.id] === v.volunteer_id ? 'Assigning...' : 'Approve & Assign'}
-                                        </button>
-                                      </div>
-                                    ))}
+                                          <div className="space-y-0.5">
+                                            <NearbyVolunteerBadges volunteer={v} highlightRecommended={false} />
+                                            <p className="text-[11px] text-[#5B6475]">
+                                              {(v.current_location || v.effective_location)?.label}
+                                              {' · '}Skills: {v.skills || 'General Relief'}
+                                              {' · '}Phone: {v.phone || '—'}
+                                              {v.route_status === 'route_unavailable' ? ' · Road route unavailable (no travel time estimate)' : ''}
+                                            </p>
+                                          </div>
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => handleViewVolunteerDetails(v.volunteer_id, r.id)}
+                                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#D8DEE8] text-[#172033] font-semibold hover:bg-slate-50 cursor-pointer"
+                                            >
+                                              <Eye className="w-3 h-3" /> View Details
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={hasActiveAssignment}
+                                              onClick={() => setSelectedVolBySos((prev) => ({
+                                                ...prev,
+                                                [r.id]: isSelected ? null : v.volunteer_id,
+                                              }))}
+                                              className={`px-2.5 py-1 rounded-lg border font-semibold disabled:opacity-50 cursor-pointer ${
+                                                isSelected
+                                                  ? 'bg-blue-600 text-white border-blue-600'
+                                                  : 'bg-white text-blue-700 border-blue-200 hover:bg-blue-50'
+                                              }`}
+                                            >
+                                              {isSelected ? 'Selected' : 'Select'}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={Boolean(assigningSosVol[r.id]) || hasActiveAssignment}
+                                              onClick={() => handleApproveAndAssignVolunteer(r.id, v.volunteer_id, assignmentNotesBySos[r.id])}
+                                              className="px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 font-semibold hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
+                                            >
+                                              {assigningSosVol[r.id] === v.volunteer_id ? 'Assigning...' : 'Approve & Assign'}
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+
+                                    {selectedVolBySos[r.id] && (() => {
+                                      const picked = nearbyBySos[r.id].data.volunteers.find((v) => v.volunteer_id === selectedVolBySos[r.id]);
+                                      if (!picked) return null;
+                                      return (
+                                        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 space-y-2 text-[11px]">
+                                          <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <span className="font-bold text-[#172033]">
+                                              Manual Selection Ready: {picked.volunteer_name || picked.name} (Rank #{picked.recommendation_rank ?? '—'})
+                                            </span>
+                                            <span className="font-semibold text-blue-900">
+                                              Road: {picked.road_travel_time_minutes ?? '—'}m · Collection: {picked.resource_collection_time_minutes ?? '—'}m · Total Delivery: {picked.total_estimated_delivery_time_minutes ?? '—'}m
+                                            </span>
+                                          </div>
+                                          <div className="flex flex-wrap gap-2">
+                                            <input
+                                              type="text"
+                                              value={assignmentNotesBySos[r.id] || ''}
+                                              onChange={(e) => setAssignmentNotesBySos((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                                              placeholder="Optional dispatch notes for the volunteer..."
+                                              className="flex-1 min-w-[200px] h-8 px-3 rounded-lg border border-blue-200 bg-white text-[#172033]"
+                                            />
+                                            <button
+                                              type="button"
+                                              disabled={Boolean(assigningSosVol[r.id])}
+                                              onClick={() => handleApproveAndAssignVolunteer(r.id, picked.volunteer_id, assignmentNotesBySos[r.id])}
+                                              className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                                            >
+                                              {assigningSosVol[r.id] === picked.volunteer_id ? 'Assigning...' : 'Confirm & Assign Selected Volunteer'}
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    })()}
                                   </div>
+                                )}
+
+                                {volunteerDetailState.open && volunteerDetailState.sosId === r.id && (
+                                  <CampVolunteerDetailPanel
+                                    detailState={volunteerDetailState}
+                                    rankedVolunteer={(nearbyBySos[r.id]?.data?.volunteers || []).find((v) => v.volunteer_id === volunteerDetailState.volunteerId) || null}
+                                    onClose={() => setVolunteerDetailState({ open: false, loading: false, error: null, data: null, volunteerId: null, sosId: null })}
+                                  />
                                 )}
                               </>
                             )}

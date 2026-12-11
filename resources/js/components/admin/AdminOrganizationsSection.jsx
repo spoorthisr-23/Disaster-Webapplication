@@ -2,7 +2,22 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
 import { AdminLoadingState, AdminEmptyState, AdminBanner } from './AdminUi';
-import { Building2, Search, Eye, CheckCircle2, Ban, X } from 'lucide-react';
+import { Building2, Search, Eye, CheckCircle2, Ban, X, Plus, AlertCircle } from 'lucide-react';
+
+const emptyOrgForm = {
+  name: '',
+  type: 'ngo',
+  registration_number: '',
+  email: '',
+  phone: '',
+  area: '',
+  status: 'active',
+  description: '',
+  create_coordinator: false,
+  coordinator_name: '',
+  coordinator_email: '',
+  coordinator_password: '',
+};
 
 export function AdminOrganizationsSection() {
   const [orgs, setOrgs] = useState([]);
@@ -12,6 +27,10 @@ export function AdminOrganizationsSection() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [detail, setDetail] = useState(null);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [createForm, setCreateForm] = useState(emptyOrgForm);
+  const [creating, setCreating] = useState(false);
+  const [formError, setFormError] = useState(null);
   const requestSeqRef = useRef(0);
 
   const load = useCallback(async (silent = false) => {
@@ -81,13 +100,61 @@ export function AdminOrganizationsSection() {
     }
   };
 
+  const openCreateModal = () => {
+    setCreateForm(emptyOrgForm);
+    setFormError(null);
+    setCreateModalOpen(true);
+  };
+
+  const handleCreateOrganization = async (e) => {
+    e.preventDefault();
+    setFormError(null);
+    setError(null);
+    setSuccess(null);
+    setCreating(true);
+    try {
+      const payload = {
+        name: createForm.name.trim(),
+        type: createForm.type,
+        registration_number: createForm.registration_number.trim(),
+        email: createForm.email.trim(),
+        phone: createForm.phone.trim(),
+        area: createForm.area.trim(),
+        status: createForm.status,
+        description: createForm.description.trim() || null,
+        create_coordinator: createForm.create_coordinator,
+      };
+      if (createForm.create_coordinator) {
+        payload.coordinator_name = createForm.coordinator_name.trim();
+        payload.coordinator_email = createForm.coordinator_email.trim();
+        payload.coordinator_password = createForm.coordinator_password;
+      }
+      const res = await api.adminCreateOrganization(payload);
+      setCreateModalOpen(false);
+      setSuccess(res.message || 'Organization created successfully.');
+      await load();
+    } catch (err) {
+      setFormError(err.message || 'Unable to create organization.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-[#172033]">Organization Management</h2>
-          <p className="text-xs text-[#5B6475]">Monitor registered relief agencies, inspect activity summaries, and activate or suspend organizations.</p>
+          <p className="text-xs text-[#5B6475]">Monitor registered relief agencies, register new organizations, and activate or suspend organizations.</p>
         </div>
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className="h-9 px-3.5 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          Add Organization
+        </button>
       </div>
 
       <AdminBanner error={error} success={success} onDismiss={() => { setError(null); setSuccess(null); }} />
@@ -259,6 +326,213 @@ export function AdminOrganizationsSection() {
                 </ul>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {createModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-[#D8DEE8] max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-base font-bold text-[#172033]">Add Relief Organization</h3>
+                <p className="text-xs text-[#5B6475]">Register a new relief organization and optionally create its coordinator login account.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateModalOpen(false)}
+                className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {formError && (
+              <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{formError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleCreateOrganization} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-[#172033] block mb-1">Organization Name</label>
+                  <input
+                    required
+                    type="text"
+                    maxLength={200}
+                    value={createForm.name}
+                    onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
+                    placeholder="e.g. Doctors Without Borders"
+                    className="w-full h-9 px-3 rounded-xl border border-[#D8DEE8]"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#172033] block mb-1">Organization Type</label>
+                  <select
+                    value={createForm.type}
+                    onChange={(e) => setCreateForm({ ...createForm, type: e.target.value })}
+                    className="w-full h-9 px-2.5 rounded-xl border border-[#D8DEE8] bg-white"
+                  >
+                    <option value="ngo">NGO</option>
+                    <option value="hospital">Hospital</option>
+                    <option value="government">Government Agency</option>
+                    <option value="rescue_agency">Rescue Agency</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-[#172033] block mb-1">Registration Number</label>
+                  <input
+                    required
+                    type="text"
+                    maxLength={100}
+                    value={createForm.registration_number}
+                    onChange={(e) => setCreateForm({ ...createForm, registration_number: e.target.value })}
+                    placeholder="e.g. NGO-2026-MSF-02"
+                    className="w-full h-9 px-3 rounded-xl border border-[#D8DEE8]"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#172033] block mb-1">Official Email</label>
+                  <input
+                    required
+                    type="email"
+                    maxLength={150}
+                    value={createForm.email}
+                    onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
+                    placeholder="ops@organization.org"
+                    className="w-full h-9 px-3 rounded-xl border border-[#D8DEE8]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="font-semibold text-[#172033] block mb-1">Phone</label>
+                  <input
+                    required
+                    type="text"
+                    maxLength={30}
+                    value={createForm.phone}
+                    onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })}
+                    placeholder="+91-9800000000"
+                    className="w-full h-9 px-3 rounded-xl border border-[#D8DEE8]"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#172033] block mb-1">Primary Area / District</label>
+                  <input
+                    required
+                    type="text"
+                    maxLength={100}
+                    value={createForm.area}
+                    onChange={(e) => setCreateForm({ ...createForm, area: e.target.value })}
+                    placeholder="e.g. West Metro Zone"
+                    className="w-full h-9 px-3 rounded-xl border border-[#D8DEE8]"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#172033] block mb-1">Initial Status</label>
+                  <select
+                    value={createForm.status}
+                    onChange={(e) => setCreateForm({ ...createForm, status: e.target.value })}
+                    className="w-full h-9 px-2.5 rounded-xl border border-[#D8DEE8] bg-white"
+                  >
+                    <option value="active">Active</option>
+                    <option value="pending_verification">Pending Verification</option>
+                    <option value="suspended">Suspended</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-[#172033] block mb-1">Description (Optional)</label>
+                <textarea
+                  rows={2}
+                  maxLength={1000}
+                  value={createForm.description}
+                  onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+                  placeholder="Mission scope, relief specialization, or operational coverage..."
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8DEE8]"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-[#E6EBF3]">
+                <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-[#172033]">
+                  <input
+                    type="checkbox"
+                    checked={createForm.create_coordinator}
+                    onChange={(e) => setCreateForm({ ...createForm, create_coordinator: e.target.checked })}
+                    className="rounded border-[#D8DEE8]"
+                  />
+                  Create initial Organization Coordinator login account
+                </label>
+
+                {createForm.create_coordinator && (
+                  <div className="mt-3 p-3 rounded-xl bg-[#F8FAFD] border border-[#E6EBF3] space-y-3">
+                    <div>
+                      <label className="font-semibold text-[#172033] block mb-1">Coordinator Name</label>
+                      <input
+                        required={createForm.create_coordinator}
+                        type="text"
+                        maxLength={255}
+                        value={createForm.coordinator_name}
+                        onChange={(e) => setCreateForm({ ...createForm, coordinator_name: e.target.value })}
+                        placeholder="e.g. Dr. Meera Nair"
+                        className="w-full h-9 px-3 rounded-xl border border-[#D8DEE8] bg-white"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="font-semibold text-[#172033] block mb-1">Coordinator Login Email</label>
+                        <input
+                          required={createForm.create_coordinator}
+                          type="email"
+                          maxLength={255}
+                          value={createForm.coordinator_email}
+                          onChange={(e) => setCreateForm({ ...createForm, coordinator_email: e.target.value })}
+                          placeholder="coordinator@org.org"
+                          className="w-full h-9 px-3 rounded-xl border border-[#D8DEE8] bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="font-semibold text-[#172033] block mb-1">Coordinator Password</label>
+                        <input
+                          required={createForm.create_coordinator}
+                          type="password"
+                          minLength={8}
+                          value={createForm.coordinator_password}
+                          onChange={(e) => setCreateForm({ ...createForm, coordinator_password: e.target.value })}
+                          placeholder="Min. 8 characters"
+                          className="w-full h-9 px-3 rounded-xl border border-[#D8DEE8] bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCreateModalOpen(false)}
+                  className="h-9 px-4 rounded-xl border border-[#D8DEE8] text-xs font-semibold text-[#172033] hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="h-9 px-4 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+                >
+                  {creating ? 'Creating...' : 'Create Organization'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

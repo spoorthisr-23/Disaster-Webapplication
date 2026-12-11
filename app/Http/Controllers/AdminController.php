@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Admin\StoreOrganizationRequest;
 use App\Http\Requests\Admin\StoreUserRequest;
 use App\Http\Requests\Management\NearbyVolunteersRequest;
 use App\Models\AdminActivityLog;
@@ -150,27 +151,97 @@ class AdminController extends Controller
             $query->where(fn ($q) => $q->where('name', 'like', $s)->orWhere('area', 'like', $s)->orWhere('email', 'like', $s));
         }
 
-        $orgs = $query->get()->map(function ($org) {
-            return [
-                'id' => $org->id,
-                'name' => $org->name,
-                'type' => $org->type,
-                'registration_number' => $org->registration_number,
-                'email' => $org->email,
-                'phone' => $org->phone,
-                'area' => $org->area,
-                'status' => $org->status,
-                'description' => $org->description,
-                'shelters_count' => (int) $org->shelters_count,
-                'resources_count' => (int) $org->resources_count,
-                'volunteers_count' => (int) $org->volunteers_count,
-                'requests_count' => EmergencyRequest::where('organization_id', $org->id)->count(),
-                'distributions_count' => Distribution::where('organization_id', $org->id)->count(),
-                'created_at' => $org->created_at?->toIso8601String(),
-            ];
-        });
+        $orgs = $query->get()->map(fn (Organization $org) => $this->formatOrganizationSummary($org));
 
         return response()->json(['organizations' => $orgs]);
+    }
+
+    /**
+     * Create a new relief organization (and optionally its initial coordinator account).
+     */
+    public function storeOrganization(StoreOrganizationRequest $request): JsonResponse
+    {
+        $validated = $request->validated();
+        $createCoordinator = (bool) ($validated['create_coordinator'] ?? false);
+
+        $result = DB::transaction(function () use ($validated, $createCoordinator) {
+            $org = Organization::create([
+                'name' => $validated['name'],
+                'type' => $validated['type'],
+                'registration_number' => $validated['registration_number'],
+                'email' => $validated['email'],
+                'phone' => $validated['phone'],
+                'area' => $validated['area'],
+                'status' => $validated['status'] ?? 'active',
+                'description' => filled($validated['description'] ?? null) ? $validated['description'] : null,
+            ]);
+
+            $coordinator = null;
+            if ($createCoordinator) {
+                $coordinator = User::create([
+                    'name' => trim((string) $validated['coordinator_name']),
+                    'email' => $validated['coordinator_email'],
+                    'password' => $validated['coordinator_password'],
+                    'role' => 'organization',
+                    'is_active' => true,
+                    'organization_id' => $org->id,
+                    'shelter_id' => null,
+                ])->fresh(['organization', 'shelter', 'volunteer']);
+            }
+
+            return compact('org', 'coordinator');
+        });
+
+        /** @var Organization $org */
+        $org = $result['org'];
+        /** @var User|null $coordinator */
+        $coordinator = $result['coordinator'];
+
+        $this->logAdminAction(
+            $request,
+            'organization_created',
+            'organization',
+            $org->id,
+            "Created organization '{$org->name}' ({$org->registration_number}).",
+            [
+                'type' => $org->type,
+                'status' => $org->status,
+                'coordinator_user_id' => $coordinator?->id,
+            ]
+        );
+
+        $org->setAttribute('shelters_count', 0);
+        $org->setAttribute('resources_count', 0);
+        $org->setAttribute('volunteers_count', 0);
+
+        return response()->json([
+            'message' => $coordinator
+                ? 'Organization and coordinator account created successfully.'
+                : 'Organization created successfully.',
+            'organization' => $this->formatOrganizationSummary($org),
+            'coordinator_user' => $coordinator ? $this->formatUserPayload($coordinator) : null,
+        ], 201);
+    }
+
+    private function formatOrganizationSummary(Organization $org): array
+    {
+        return [
+            'id' => $org->id,
+            'name' => $org->name,
+            'type' => $org->type,
+            'registration_number' => $org->registration_number,
+            'email' => $org->email,
+            'phone' => $org->phone,
+            'area' => $org->area,
+            'status' => $org->status,
+            'description' => $org->description,
+            'shelters_count' => (int) ($org->shelters_count ?? 0),
+            'resources_count' => (int) ($org->resources_count ?? 0),
+            'volunteers_count' => (int) ($org->volunteers_count ?? 0),
+            'requests_count' => EmergencyRequest::where('organization_id', $org->id)->count(),
+            'distributions_count' => Distribution::where('organization_id', $org->id)->count(),
+            'created_at' => $org->created_at?->toIso8601String(),
+        ];
     }
 
     /**
