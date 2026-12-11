@@ -44,7 +44,7 @@
 ```mermaid
 flowchart LR
     Web["React 19 Web Portals\n(Admin · Organization · Camp Admin · Citizen)"] --> Router["server.php\n(Static Assets + Router)"]
-    Android["Android Mobile App\n(Volunteers · Offline SOS)"] --> Router
+    Android["Android Mobile App\n(Volunteers · online request)"] --> Router
     Router --> Laravel["Laravel 13 API Kernel\n(Sanctum Auth · Role Middleware · Services)"]
     Laravel --> TiDB[("TiDB Cloud Serverless\nMySQL over TLS (Port 4000)")]
     Router --> TiDB
