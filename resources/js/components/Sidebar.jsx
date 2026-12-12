@@ -55,6 +55,7 @@ export function Sidebar({
     { id: 'resources', label: 'Camp Resources', icon: Package },
     { id: 'requests', label: 'Resource Requests', icon: ClipboardList },
     { id: 'sos', label: 'SOS Monitoring', icon: Eye },
+    { id: 'simulation', label: 'Bengaluru Sim Map', icon: MapPin },
     { id: 'activities', label: 'Recent Activities', icon: Activity },
   ];
 
@@ -66,6 +67,7 @@ export function Sidebar({
     { id: 'sos', label: 'SOS Management', icon: AlertOctagon },
     { id: 'rescue', label: 'Rescue Coordination', icon: LifeBuoy },
     { id: 'camps', label: 'Relief Camp Monitoring', icon: Home },
+    { id: 'simulation', label: 'Bengaluru Simulation', icon: MapPin },
     { id: 'resources', label: 'Resource Monitoring', icon: Package },
     { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
     { id: 'logs', label: 'Activity Logs', icon: Activity },
@@ -78,6 +80,7 @@ export function Sidebar({
   const orgSubItems = [
     { id: 'overview', label: 'Main Overview', icon: LayoutDashboard },
     { id: 'map', label: 'Map View', icon: MapPin },
+    { id: 'simulation', label: 'Bengaluru Corridor Sim', icon: AlertTriangle },
     { id: 'camp_management', label: 'Camp & Admin Management', icon: Users },
     { id: 'shelters', label: 'Shelter Capacity Requests', icon: Home, badge: '585 free' },
     { id: 'supply_requests', label: 'Camp Supply Requests', icon: ClipboardList },

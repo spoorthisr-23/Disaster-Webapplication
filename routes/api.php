@@ -55,6 +55,12 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/supply-requests/{id}/reject', [OrganizationController::class, 'rejectSupplyRequest'])
             ->middleware('limit.json:64');
         Route::post('/supply-requests/{id}/fulfill', [OrganizationController::class, 'fulfillSupplyRequest']);
+
+        Route::get('/sos-requests', [OrganizationController::class, 'sosRequests']);
+        Route::get('/sos-requests/{id}/nearby-volunteers', [OrganizationController::class, 'nearbyVolunteersForSos']);
+        Route::post('/sos-requests/{id}/assign-volunteer', [OrganizationController::class, 'assignVolunteerToSos'])
+            ->middleware('limit.json:64');
+        Route::get('/simulation/bengaluru', [OrganizationController::class, 'bengaluruSimulation']);
     });
 
     // Scoped queries for logged-in organization
@@ -270,6 +276,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'admin'])->group(function ()
     Route::get('/resources', [\App\Http\Controllers\AdminController::class, 'resources']);
     Route::get('/reports', [\App\Http\Controllers\AdminController::class, 'reports']);
     Route::get('/activity-logs', [\App\Http\Controllers\AdminController::class, 'activityLogs']);
+    Route::get('/simulation/bengaluru', [\App\Http\Controllers\AdminController::class, 'bengaluruSimulation']);
 });
 
 // ==============================================================================
@@ -311,4 +318,5 @@ Route::prefix('camp-admin')->middleware(['auth:sanctum', 'camp_admin'])->group(f
     Route::get('/map', [\App\Http\Controllers\CampAdminController::class, 'mapData']);
     Route::post('/recommendations', [\App\Http\Controllers\CampAdminController::class, 'recommendSos']);
     Route::get('/activities', [\App\Http\Controllers\CampAdminController::class, 'activities']);
+    Route::get('/simulation/bengaluru', [\App\Http\Controllers\CampAdminController::class, 'bengaluruSimulation']);
 });

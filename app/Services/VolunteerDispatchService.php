@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\EmergencyRequest;
+use App\Models\EmergencyRequestStatusHistory;
 use App\Models\Shelter;
 use App\Models\User;
 use App\Models\Volunteer;
@@ -33,24 +34,39 @@ class VolunteerDispatchService
         EmergencyRequest $alert,
         User $assignedBy,
         ?string $notes = null,
-        ?Shelter $camp = null
+        ?Shelter $camp = null,
+        ?string $assistanceCategory = null
     ): VolunteerAssignment {
         $alertStatus = strtolower(trim((string) $alert->status));
         if (in_array($alertStatus, self::TERMINAL_SOS_STATUSES, true)) {
             throw new \InvalidArgumentException("Cannot assign a volunteer to an SOS request with status '{$alertStatus}'.");
         }
 
+        $normalizedCategory = $assistanceCategory !== null && trim($assistanceCategory) !== ''
+            ? strtolower(trim($assistanceCategory))
+            : null;
+
         $alert->loadMissing('shelter');
         $resolvedCamp = $camp ?? $alert->shelter;
 
         /** @var VolunteerAssignment $assignment */
-        $assignment = DB::transaction(function () use ($volunteer, $alert, $assignedBy, $notes, $resolvedCamp) {
+        $assignment = DB::transaction(function () use ($volunteer, $alert, $assignedBy, $notes, $resolvedCamp, $normalizedCategory) {
             $lockedVolunteer = Volunteer::where('volunteer_id', $volunteer->volunteer_id)->lockForUpdate()->firstOrFail();
             $lockedAlert = EmergencyRequest::where('id', $alert->id)->lockForUpdate()->firstOrFail();
 
             $lockedAlertStatus = strtolower(trim((string) $lockedAlert->status));
             if (in_array($lockedAlertStatus, self::TERMINAL_SOS_STATUSES, true)) {
                 throw new \InvalidArgumentException("Cannot assign a volunteer to an SOS request with status '{$lockedAlertStatus}'.");
+            }
+
+            $sameVolunteerOnSos = VolunteerAssignment::where('emergency_request_id', $lockedAlert->id)
+                ->where('volunteer_id', $lockedVolunteer->volunteer_id)
+                ->where('assignment_type', 'emergency_request')
+                ->whereIn('status', self::ACTIVE_RESCUE_STATUSES)
+                ->exists();
+
+            if ($sameVolunteerOnSos) {
+                throw new \RuntimeException('Conflict: the selected volunteer is already actively assigned to this SOS request.');
             }
 
             $volunteerBusy = VolunteerAssignment::where('volunteer_id', $lockedVolunteer->volunteer_id)
@@ -63,13 +79,25 @@ class VolunteerDispatchService
                 throw new \RuntimeException('Conflict: the selected volunteer already has an active assignment or is unavailable.');
             }
 
-            $requestBusy = VolunteerAssignment::where('emergency_request_id', $lockedAlert->id)
+            $activeOnSosCount = VolunteerAssignment::where('emergency_request_id', $lockedAlert->id)
                 ->where('assignment_type', 'emergency_request')
                 ->whereIn('status', self::ACTIVE_RESCUE_STATUSES)
-                ->exists();
+                ->count();
 
-            if ($requestBusy) {
-                throw new \RuntimeException('Conflict: this emergency request already has an active volunteer assignment.');
+            if ($activeOnSosCount > 0) {
+                if ($normalizedCategory === null) {
+                    throw new \RuntimeException('Conflict: this emergency request already has an active volunteer assignment.');
+                }
+
+                $categoryTaken = VolunteerAssignment::where('emergency_request_id', $lockedAlert->id)
+                    ->where('assignment_type', 'emergency_request')
+                    ->whereRaw('LOWER(assistance_category) = ?', [$normalizedCategory])
+                    ->whereIn('status', array_merge(self::ACTIVE_RESCUE_STATUSES, ['completed']))
+                    ->exists();
+
+                if ($categoryTaken) {
+                    throw new \RuntimeException("Conflict: assistance category '{$normalizedCategory}' is already assigned or fulfilled on this SOS.");
+                }
             }
 
             $assignment = VolunteerAssignment::create([
@@ -78,29 +106,42 @@ class VolunteerDispatchService
                 'shelter_id' => $resolvedCamp?->shelter_id,
                 'assigned_by' => $assignedBy->id,
                 'assignment_type' => 'emergency_request',
+                'assistance_category' => $normalizedCategory,
                 'status' => 'assigned',
                 'notes' => $notes,
                 'assigned_at' => now(),
             ]);
 
             $lockedAlert->update([
-                'assigned_volunteer_id' => $lockedVolunteer->volunteer_id,
+                'assigned_volunteer_id' => $lockedAlert->assigned_volunteer_id ?? $lockedVolunteer->volunteer_id,
                 'organization_id' => $lockedAlert->organization_id ?? $lockedVolunteer->organization_id,
             ]);
+
+            $volLabel = $lockedVolunteer->name ?: ($lockedVolunteer->volunteer_code ?? '#' . $lockedVolunteer->volunteer_id);
+            $catSuffix = $normalizedCategory ? " [{$normalizedCategory}]" : '';
 
             if (in_array($lockedAlertStatus, ['submitted', 'pending', 'pending_approval', 'processing'], true)) {
                 $this->alertService->transitionStatus(
                     $lockedAlert,
                     'assigned',
                     $assignedBy->id,
-                    'Assigned to volunteer ' . ($lockedVolunteer->name ?: ($lockedVolunteer->volunteer_code ?? '#' . $lockedVolunteer->volunteer_id)) . '.'
+                    "Assigned to volunteer {$volLabel}{$catSuffix}."
                 );
+            } else {
+                EmergencyRequestStatusHistory::create([
+                    'emergency_request_id' => $lockedAlert->id,
+                    'from_status' => $lockedAlertStatus,
+                    'to_status' => $lockedAlertStatus,
+                    'changed_by' => $assignedBy->id,
+                    'note' => "Additional team volunteer {$volLabel}{$catSuffix} assigned.",
+                    'changed_at' => now(),
+                ]);
             }
 
             $lockedVolunteer->update([
                 'is_available' => false,
                 'assignment_status' => 'assigned',
-                'current_activity' => 'Assigned to ' . $lockedAlert->request_number,
+                'current_activity' => 'Assigned to ' . $lockedAlert->request_number . $catSuffix,
             ]);
 
             return $assignment->fresh(['volunteer.user', 'emergencyRequest.shelter', 'shelter', 'assignedByUser']);
@@ -170,6 +211,7 @@ class VolunteerDispatchService
             'navigation_url' => $data['navigation_url'] ?? null,
             'shelter_id' => $data['shelter_id'] ?? null,
             'camp_name' => $data['camp_name'] ?? null,
+            'assistance_category' => $data['assistance_category'] ?? null,
             'notes' => $data['notes'] ?? null,
             'status' => $data['status'] ?? 'assigned',
             'assigned_by_name' => $data['assigned_by_name'] ?? null,
@@ -191,6 +233,7 @@ class VolunteerDispatchService
             'id' => $assignment->id,
             'volunteer_id' => $assignment->volunteer_id,
             'assignment_type' => $assignment->assignment_type,
+            'assistance_category' => $assignment->assistance_category,
             'status' => $assignment->status,
             'notes' => $assignment->notes,
             'rejection_reason' => $assignment->rejection_reason,
@@ -222,6 +265,77 @@ class VolunteerDispatchService
                 'area' => $assignment->shelter->area,
                 'status' => $assignment->shelter->status,
             ] : null,
+        ];
+    }
+
+    /**
+     * Evaluate multi-volunteer team coverage and fulfillment across required assistance categories.
+     *
+     * @return array<string, mixed>
+     */
+    public function computeAssistanceFulfillment(EmergencyRequest $alert): array
+    {
+        $required = [];
+        if (is_array($alert->required_resources)) {
+            foreach ($alert->required_resources as $item) {
+                if (is_string($item) && trim($item) !== '') {
+                    $required[] = strtolower(trim($item));
+                }
+            }
+        }
+        $required = array_values(array_unique($required));
+
+        $assignments = VolunteerAssignment::with('volunteer')
+            ->where('emergency_request_id', $alert->id)
+            ->where('assignment_type', 'emergency_request')
+            ->whereNotIn('status', ['rejected', 'cancelled'])
+            ->get();
+
+        $activeCount = $assignments->whereIn('status', self::ACTIVE_RESCUE_STATUSES)->count();
+        $completedCount = $assignments->where('status', 'completed')->count();
+
+        $activeCategories = [];
+        $fulfilledCategories = [];
+        $hasGeneralCompletion = false;
+
+        foreach ($assignments as $a) {
+            $cat = is_string($a->assistance_category) && trim($a->assistance_category) !== ''
+                ? strtolower(trim($a->assistance_category))
+                : null;
+            if (! $cat) {
+                if ($a->status === 'completed') {
+                    $hasGeneralCompletion = true;
+                }
+                continue;
+            }
+            if (in_array($a->status, self::ACTIVE_RESCUE_STATUSES, true)) {
+                $activeCategories[] = $cat;
+            } elseif ($a->status === 'completed') {
+                $fulfilledCategories[] = $cat;
+            }
+        }
+
+        $activeCategories = array_values(array_unique($activeCategories));
+        $fulfilledCategories = array_values(array_unique($fulfilledCategories));
+        $coveredCategories = array_values(array_unique(array_merge($activeCategories, $fulfilledCategories)));
+        $remainingCategories = array_values(array_diff($required, $coveredCategories));
+        $unfulfilledCategories = array_values(array_diff($required, $fulfilledCategories));
+
+        $allFulfilled = $activeCount === 0 && (
+            $hasGeneralCompletion
+            || ($required === [] ? $completedCount > 0 : count($unfulfilledCategories) === 0)
+        );
+
+        return [
+            'required_categories' => $required,
+            'active_categories' => $activeCategories,
+            'fulfilled_categories' => $fulfilledCategories,
+            'covered_categories' => $coveredCategories,
+            'remaining_to_assign' => $remainingCategories,
+            'unfulfilled_categories' => $unfulfilledCategories,
+            'active_assignments_count' => $activeCount,
+            'completed_assignments_count' => $completedCount,
+            'all_categories_fulfilled' => $allFulfilled,
         ];
     }
 }

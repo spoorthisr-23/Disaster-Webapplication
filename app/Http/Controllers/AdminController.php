@@ -20,6 +20,7 @@ use App\Models\VolunteerActivityReport;
 use App\Models\VolunteerAssignment;
 use App\Services\EmergencyAlertService;
 use App\Services\NearbyVolunteerService;
+use App\Services\SimulationScenarioService;
 use App\Services\VolunteerDispatchService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -820,6 +821,14 @@ class AdminController extends Controller
     }
 
     /**
+     * System-wide Bengaluru Eastern Corridor simulation overview, markers, and scenario checks.
+     */
+    public function bengaluruSimulation(Request $request, SimulationScenarioService $simulationService): JsonResponse
+    {
+        return response()->json($simulationService->buildSimulationSnapshot($request->user()));
+    }
+
+    /**
      * Rescue coordination view: unassigned SOS, active/completed assignments, and volunteer availability.
      */
     public function rescueCoordination(): JsonResponse
@@ -909,6 +918,7 @@ class AdminController extends Controller
         $validated = $request->validate([
             'volunteer_id' => ['required', 'integer', 'exists:volunteers,volunteer_id'],
             'emergency_request_id' => ['required', 'integer', 'exists:emergency_requests,id'],
+            'assistance_category' => ['nullable', 'string', 'max:60'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -916,7 +926,8 @@ class AdminController extends Controller
             (int) $validated['volunteer_id'],
             (int) $validated['emergency_request_id'],
             $request->user()->id,
-            $validated['notes'] ?? null
+            $validated['notes'] ?? null,
+            $validated['assistance_category'] ?? null
         );
 
         if ($result instanceof JsonResponse) {
@@ -1238,7 +1249,8 @@ class AdminController extends Controller
         int $volunteerId,
         int $emergencyRequestId,
         int $assignedByUserId,
-        ?string $notes
+        ?string $notes,
+        ?string $assistanceCategory = null
     ): VolunteerAssignment|JsonResponse {
         $volunteer = Volunteer::with('user')->findOrFail($volunteerId);
         $alert = EmergencyRequest::with('shelter')->findOrFail($emergencyRequestId);
@@ -1249,7 +1261,9 @@ class AdminController extends Controller
                 $volunteer,
                 $alert,
                 $assignedBy,
-                $notes
+                $notes,
+                null,
+                $assistanceCategory
             );
         } catch (\RuntimeException $e) {
             return response()->json([
@@ -1260,10 +1274,15 @@ class AdminController extends Controller
 
     private function formatSosRequest(EmergencyRequest $r, bool $withHistory = false): array
     {
+        $r->loadMissing(['assignments.volunteer']);
         $data = [
             'id' => $r->id,
             'request_number' => $r->request_number,
+            'simulation_code' => $r->simulation_code,
+            'is_simulation' => (bool) ($r->is_simulation ?? false),
             'request_type' => $r->request_type,
+            'emergency_type' => $r->emergency_type ?? $r->request_type,
+            'required_resources' => $r->required_resources ?? [],
             'disaster_event_id' => $r->disaster_event_id,
             'disaster_title' => $r->disasterEvent?->title,
             'disaster_type' => $r->disasterEvent?->type ?? $r->request_type,
@@ -1282,6 +1301,18 @@ class AdminController extends Controller
             'assigned_volunteer_id' => $r->assigned_volunteer_id,
             'assigned_volunteer_name' => $r->assignedVolunteer?->name,
             'assigned_volunteer_code' => $r->assignedVolunteer?->volunteer_code,
+            'assigned_volunteers' => $r->assignments
+                ->where('assignment_type', 'emergency_request')
+                ->whereIn('status', ['assigned', 'accepted', 'in_progress', 'completed'])
+                ->map(fn ($a) => [
+                    'assignment_id' => $a->id,
+                    'volunteer_id' => $a->volunteer_id,
+                    'volunteer_code' => $a->volunteer?->volunteer_code ?? ('VOL-' . $a->volunteer_id),
+                    'name' => $a->volunteer?->name,
+                    'assistance_category' => $a->assistance_category,
+                    'status' => $a->status,
+                ])->values()->all(),
+            'assistance_fulfillment' => $this->dispatchService->computeAssistanceFulfillment($r),
             'shelter_id' => $r->shelter_id,
             'shelter_name' => $r->shelter?->shelter_name,
             'created_at' => $r->created_at?->toIso8601String(),

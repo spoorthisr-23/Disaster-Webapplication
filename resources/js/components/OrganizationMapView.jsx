@@ -347,7 +347,7 @@ export function OrganizationMapView({
                               </span>
                             )}
                           </div>
-                          <p className="font-bold text-sm text-slate-900">{camp.camp_name}</p>
+                          <p className="font-bold text-sm text-slate-900">{camp.simulation_code ? `[${camp.simulation_code}] ` : ''}{camp.camp_name}</p>
                           <p className="text-slate-600">
                             <strong>Location:</strong> {camp.location || 'Not reported'}
                           </p>
@@ -499,7 +499,7 @@ export function OrganizationMapView({
                           </span>
                         </div>
                         <p className="font-bold text-sm text-slate-900">
-                          {req.request_number || `SOS #${req.id}`}
+                          {req.simulation_code ? `[${req.simulation_code}] ` : ''}{req.request_number || `SOS #${req.id}`}
                         </p>
                         <p>
                           <strong>Need:</strong> {req.request_type}
@@ -544,7 +544,7 @@ export function OrganizationMapView({
                             {vol.assignment_status || (vol.is_available ? 'available' : 'busy')}
                           </span>
                         </div>
-                        <p className="font-bold text-sm text-slate-900">{vol.name}</p>
+                        <p className="font-bold text-sm text-slate-900">{vol.volunteer_code ? `[${vol.volunteer_code}] ` : ''}{vol.name}</p>
                         <p>
                           <strong>Assigned Camp:</strong> {vol.shelter_name || vol.assigned_area}
                         </p>

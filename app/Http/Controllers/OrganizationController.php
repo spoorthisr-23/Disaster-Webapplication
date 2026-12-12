@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\CampAdmin\AssignCampVolunteerRequest;
+use App\Http\Requests\Management\NearbyVolunteersRequest;
 use App\Http\Requests\Organization\ApproveSupplyRequest;
 use App\Http\Requests\Organization\ReassignCampAdminRequest;
 use App\Http\Requests\Organization\RejectSupplyRequest;
@@ -21,7 +23,10 @@ use App\Models\VolunteerAssignment;
 use App\Models\VolunteerAttendance;
 use App\Models\Distribution;
 use App\Models\EmergencyRequest;
+use App\Services\NearbyVolunteerService;
+use App\Services\SimulationScenarioService;
 use App\Services\SupplyRequestService;
+use App\Services\VolunteerDispatchService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -318,6 +323,8 @@ class OrganizationController extends Controller
             if ($isCamp) {
                 $camps[] = [
                     'shelter_id' => $sid,
+                    'simulation_code' => $s->simulation_code,
+                    'is_simulation' => (bool) ($s->is_simulation ?? false),
                     'camp_name' => $s->shelter_name,
                     'location' => $s->area,
                     'latitude' => $lat,
@@ -331,6 +338,8 @@ class OrganizationController extends Controller
             } else {
                 $generalShelters[] = [
                     'shelter_id' => $sid,
+                    'simulation_code' => $s->simulation_code,
+                    'is_simulation' => (bool) ($s->is_simulation ?? false),
                     'shelter_name' => $s->shelter_name,
                     'area' => $s->area,
                     'latitude' => $lat,
@@ -374,7 +383,11 @@ class OrganizationController extends Controller
             $lng = null;
             $coordSource = null;
 
-            if ($sid !== null && isset($shelterCoordsById[$sid])) {
+            if (is_numeric($req->latitude) && is_numeric($req->longitude)) {
+                $lat = (float) $req->latitude;
+                $lng = (float) $req->longitude;
+                $coordSource = 'gps';
+            } elseif ($sid !== null && isset($shelterCoordsById[$sid])) {
                 $lat = $shelterCoordsById[$sid]['latitude'];
                 $lng = $shelterCoordsById[$sid]['longitude'];
                 $coordSource = 'shelter';
@@ -387,7 +400,11 @@ class OrganizationController extends Controller
             $mappedRequests[] = [
                 'id' => (int) $req->id,
                 'request_number' => $req->request_number,
+                'simulation_code' => $req->simulation_code,
+                'is_simulation' => (bool) ($req->is_simulation ?? false),
                 'request_type' => $req->request_type,
+                'emergency_type' => $req->emergency_type ?? $req->request_type,
+                'required_resources' => $req->required_resources ?? [],
                 'location_name' => $req->location_name,
                 'people_affected' => is_numeric($req->people_affected) ? (int) $req->people_affected : null,
                 'priority' => $req->priority,
@@ -418,8 +435,11 @@ class OrganizationController extends Controller
         foreach ($volunteers as $vol) {
             $sid = !empty($vol->shelter_id) ? (int) $vol->shelter_id : null;
             $coords = ($sid !== null && isset($shelterCoordsById[$sid])) ? $shelterCoordsById[$sid] : null;
+            $hasLiveGps = is_numeric($vol->current_latitude) && is_numeric($vol->current_longitude);
             $mappedVolunteers[] = [
                 'volunteer_id' => (int) $vol->volunteer_id,
+                'volunteer_code' => $vol->volunteer_code ?? ('VOL-' . $vol->volunteer_id),
+                'is_simulation' => (bool) ($vol->is_simulation ?? false),
                 'name' => $vol->name,
                 'skills' => $vol->skills,
                 'assigned_area' => $vol->assigned_area,
@@ -428,9 +448,9 @@ class OrganizationController extends Controller
                 'is_available' => (bool) $vol->is_available,
                 'assignment_status' => $vol->assignment_status,
                 'current_activity' => $vol->current_activity,
-                'latitude' => $coords['latitude'] ?? null,
-                'longitude' => $coords['longitude'] ?? null,
-                'coordinate_source' => $coords ? 'assigned_shelter' : null,
+                'latitude' => $hasLiveGps ? (float) $vol->current_latitude : ($coords['latitude'] ?? null),
+                'longitude' => $hasLiveGps ? (float) $vol->current_longitude : ($coords['longitude'] ?? null),
+                'coordinate_source' => $hasLiveGps ? 'live_gps' : ($coords ? 'assigned_shelter' : null),
             ];
         }
 
@@ -1509,5 +1529,161 @@ class OrganizationController extends Controller
             'shelter_area' => $u->shelter?->area,
             'created_at' => $u->created_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * Scoped SOS emergency requests for the authenticated Organization Admin.
+     */
+    public function sosRequests(Request $request, VolunteerDispatchService $dispatchService): JsonResponse
+    {
+        $org = $this->resolveOrganization($request);
+        $orgId = (int) $org->id;
+
+        $requests = EmergencyRequest::with(['shelter', 'assignedVolunteer', 'assignments.volunteer'])
+            ->where(function ($q) use ($orgId) {
+                $q->where('organization_id', $orgId)
+                    ->orWhereHas('shelter', fn ($sq) => $sq->where('organization_id', $orgId));
+            })
+            ->whereNotIn('request_type', ['shelter_expansion', 'new_shelter_request'])
+            ->orderByDesc('id')
+            ->get()
+            ->map(function (EmergencyRequest $r) use ($dispatchService) {
+                return [
+                    'id' => $r->id,
+                    'tracking_code' => $r->request_number,
+                    'simulation_code' => $r->simulation_code,
+                    'is_simulation' => (bool) ($r->is_simulation ?? false),
+                    'emergency_type' => $r->emergency_type ?? $r->request_type,
+                    'description' => $r->description,
+                    'location_name' => $r->location_name,
+                    'latitude' => $r->latitude !== null ? (float) $r->latitude : null,
+                    'longitude' => $r->longitude !== null ? (float) $r->longitude : null,
+                    'people_affected' => (int) ($r->people_affected ?? 1),
+                    'priority' => $r->priority,
+                    'status' => $r->status,
+                    'required_resources' => $r->required_resources ?? [],
+                    'shelter_id' => $r->shelter_id,
+                    'camp_name' => $r->shelter?->shelter_name,
+                    'camp_code' => $r->shelter?->simulation_code,
+                    'assigned_volunteers' => $r->assignments
+                        ->where('assignment_type', 'emergency_request')
+                        ->whereIn('status', ['assigned', 'accepted', 'in_progress', 'completed'])
+                        ->map(fn ($a) => [
+                            'assignment_id' => $a->id,
+                            'volunteer_id' => $a->volunteer_id,
+                            'volunteer_code' => $a->volunteer?->volunteer_code ?? ('VOL-' . $a->volunteer_id),
+                            'name' => $a->volunteer?->name,
+                            'assistance_category' => $a->assistance_category,
+                            'status' => $a->status,
+                        ])->values()->all(),
+                    'assistance_fulfillment' => $dispatchService->computeAssistanceFulfillment($r),
+                    'created_at' => $r->created_at?->toIso8601String(),
+                ];
+            })->values();
+
+        return response()->json([
+            'organization' => ['id' => $org->id, 'name' => $org->name],
+            'sos_requests' => $requests,
+        ]);
+    }
+
+    /**
+     * Identify eligible nearby volunteers for an SOS owned by the Organization Admin.
+     */
+    public function nearbyVolunteersForSos(
+        NearbyVolunteersRequest $request,
+        int $id,
+        NearbyVolunteerService $nearbyService
+    ): JsonResponse {
+        $org = $this->resolveOrganization($request);
+        $sos = EmergencyRequest::with('shelter')->find($id);
+        if (! $sos) {
+            return response()->json(['message' => 'Emergency SOS request not found.'], 404);
+        }
+
+        $sosOrgId = (int) ($sos->organization_id ?? $sos->shelter?->organization_id ?? 0);
+        if ($sosOrgId !== (int) $org->id) {
+            return response()->json(['message' => 'This SOS request belongs to another organization.'], 403);
+        }
+
+        try {
+            $result = $nearbyService->findNearbyForSos($sos, $request->user(), $request->nearbyOptions());
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json($result);
+    }
+
+    /**
+     * Organization Admin approves and assigns an org-owned volunteer (supporting multi-volunteer assistance categories).
+     */
+    public function assignVolunteerToSos(
+        AssignCampVolunteerRequest $request,
+        int $id,
+        VolunteerDispatchService $dispatchService
+    ): JsonResponse {
+        $org = $this->resolveOrganization($request);
+        $sos = EmergencyRequest::with(['shelter', 'assignments.volunteer'])->find($id);
+        if (! $sos) {
+            return response()->json(['message' => 'Emergency SOS request not found.'], 404);
+        }
+
+        $sosOrgId = (int) ($sos->organization_id ?? $sos->shelter?->organization_id ?? 0);
+        if ($sosOrgId !== (int) $org->id) {
+            return response()->json(['message' => 'This SOS request belongs to another organization.'], 403);
+        }
+
+        $validated = $request->validated();
+        $volunteer = Volunteer::with('user')->find((int) $validated['volunteer_id']);
+        if (! $volunteer) {
+            return response()->json(['message' => 'Volunteer not found.'], 404);
+        }
+
+        if ($volunteer->organization_id !== null && (int) $volunteer->organization_id !== (int) $org->id) {
+            return response()->json(['message' => 'This volunteer belongs to another organization.'], 403);
+        }
+
+        if ($volunteer->user && $volunteer->user->is_active === false) {
+            return response()->json(['message' => 'Selected volunteer is currently unavailable.'], 422);
+        }
+
+        $activeVolStatus = strtolower(trim((string) ($volunteer->assignment_status ?? 'available')));
+        if (! (bool) $volunteer->is_available && ! in_array($activeVolStatus, ['assigned', 'accepted', 'in_progress'], true)) {
+            return response()->json(['message' => 'Selected volunteer is currently unavailable.'], 422);
+        }
+
+        try {
+            $assignment = $dispatchService->assignVolunteerToEmergency(
+                $volunteer,
+                $sos,
+                $request->user(),
+                isset($validated['notes']) && trim((string) $validated['notes']) !== ''
+                    ? trim((string) $validated['notes'])
+                    : "Dispatched by Organization Admin ({$org->name}).",
+                $sos->shelter,
+                $validated['assistance_category'] ?? null
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        }
+
+        $fresh = $sos->fresh(['shelter', 'assignments.volunteer']);
+
+        return response()->json([
+            'message' => "Volunteer {$volunteer->name} dispatched for {$fresh->request_number}.",
+            'assignment' => $dispatchService->formatAssignment($assignment),
+            'assistance_fulfillment' => $dispatchService->computeAssistanceFulfillment($fresh),
+        ], 201);
+    }
+
+    /**
+     * Role-scoped Bengaluru Eastern Corridor simulation data for Organization Admin.
+     */
+    public function bengaluruSimulation(Request $request, SimulationScenarioService $simulationService): JsonResponse
+    {
+        return response()->json($simulationService->buildSimulationSnapshot($request->user()));
     }
 }

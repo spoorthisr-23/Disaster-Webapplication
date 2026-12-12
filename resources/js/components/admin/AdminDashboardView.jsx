@@ -9,6 +9,7 @@ import { AdminCampsSection } from './AdminCampsSection';
 import { AdminResourcesSection } from './AdminResourcesSection';
 import { AdminReportsSection } from './AdminReportsSection';
 import { AdminActivityLogsSection } from './AdminActivityLogsSection';
+import { SimulationMapPanel } from '../shared/SimulationMapPanel';
 
 export function AdminDashboardView({ activeSection = 'overview', setActiveSection, user }) {
   return (
@@ -20,6 +21,7 @@ export function AdminDashboardView({ activeSection = 'overview', setActiveSectio
       {activeSection === 'sos' && <AdminSosSection />}
       {activeSection === 'rescue' && <AdminRescueSection />}
       {activeSection === 'camps' && <AdminCampsSection />}
+      {activeSection === 'simulation' && <SimulationMapPanel role="admin" />}
       {activeSection === 'resources' && <AdminResourcesSection />}
       {activeSection === 'reports' && <AdminReportsSection />}
       {activeSection === 'logs' && <AdminActivityLogsSection />}

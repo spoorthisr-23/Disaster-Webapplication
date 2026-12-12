@@ -8,6 +8,7 @@ use App\Http\Requests\Assignment\StoreActivityReportRequest;
 use App\Http\Requests\Assignment\StoreAssignmentRequest;
 use App\Http\Requests\Assignment\UpdateAssignmentStatusRequest;
 use App\Models\EmergencyRequest;
+use App\Models\EmergencyRequestStatusHistory;
 use App\Models\Shelter;
 use App\Models\Volunteer;
 use App\Models\VolunteerActivityReport;
@@ -67,7 +68,9 @@ class VolunteerAssignmentController extends Controller
                     $volunteer,
                     $alert,
                     $user,
-                    $validated['notes'] ?? null
+                    $validated['notes'] ?? null,
+                    null,
+                    $request->input('assistance_category')
                 );
             } catch (\RuntimeException $e) {
                 return $this->errorResponse($e->getMessage(), 409);
@@ -233,12 +236,24 @@ class VolunteerAssignmentController extends Controller
             if ($assignment->emergency_request_id) {
                 $alert = EmergencyRequest::find($assignment->emergency_request_id);
                 if ($alert) {
-                    $this->alertService->transitionStatus(
-                        $alert,
-                        'accepted',
-                        $request->user()->id,
-                        'Volunteer accepted assignment.'
-                    );
+                    $curStatus = strtolower((string) $alert->status);
+                    if (in_array($curStatus, ['submitted', 'pending', 'processing', 'assigned'], true)) {
+                        $this->alertService->transitionStatus(
+                            $alert,
+                            'accepted',
+                            $request->user()->id,
+                            'Volunteer accepted assignment.'
+                        );
+                    } else {
+                        EmergencyRequestStatusHistory::create([
+                            'emergency_request_id' => $alert->id,
+                            'from_status' => $curStatus,
+                            'to_status' => $curStatus,
+                            'changed_by' => $request->user()->id,
+                            'note' => 'Team volunteer accepted assignment.',
+                            'changed_at' => now(),
+                        ]);
+                    }
                 }
             }
 
@@ -287,13 +302,31 @@ class VolunteerAssignmentController extends Controller
             if ($assignment->emergency_request_id) {
                 $alert = EmergencyRequest::find($assignment->emergency_request_id);
                 if ($alert) {
-                    $alert->update(['assigned_volunteer_id' => null]);
-                    $this->alertService->transitionStatus(
-                        $alert,
-                        'pending',
-                        $request->user()->id,
-                        "Volunteer rejected assignment: {$reason}"
-                    );
+                    $remainingActive = VolunteerAssignment::where('emergency_request_id', $alert->id)
+                        ->where('assignment_type', 'emergency_request')
+                        ->whereIn('status', self::ACTIVE_STATUSES)
+                        ->orderBy('id')
+                        ->first();
+
+                    if ($remainingActive) {
+                        $alert->update(['assigned_volunteer_id' => $remainingActive->volunteer_id]);
+                        EmergencyRequestStatusHistory::create([
+                            'emergency_request_id' => $alert->id,
+                            'from_status' => $alert->status,
+                            'to_status' => $alert->status,
+                            'changed_by' => $request->user()->id,
+                            'note' => "One team volunteer rejected ({$reason}); remaining responder active.",
+                            'changed_at' => now(),
+                        ]);
+                    } else {
+                        $alert->update(['assigned_volunteer_id' => null]);
+                        $this->alertService->transitionStatus(
+                            $alert,
+                            'pending',
+                            $request->user()->id,
+                            "Volunteer rejected assignment: {$reason}"
+                        );
+                    }
                 }
             }
 
@@ -351,20 +384,54 @@ class VolunteerAssignmentController extends Controller
             if ($assignment->emergency_request_id) {
                 $alert = EmergencyRequest::find($assignment->emergency_request_id);
                 if ($alert) {
-                    $alertTarget = match ($target) {
-                        'in_progress' => 'in_progress',
-                        'completed' => 'resolved',
-                        'cancelled' => 'pending',
-                    };
-                    if ($target === 'cancelled') {
-                        $alert->update(['assigned_volunteer_id' => null]);
+                    if ($target === 'completed') {
+                        $fulfillment = $this->dispatchService->computeAssistanceFulfillment($alert);
+                        if ($fulfillment['all_categories_fulfilled']) {
+                            $this->alertService->transitionStatus(
+                                $alert,
+                                'resolved',
+                                $request->user()->id,
+                                $request->input('note') ?? 'All required SOS volunteer duties completed.'
+                            );
+                        } else {
+                            $catLabel = $assignment->assistance_category ?: 'duty';
+                            $pendingList = $fulfillment['unfulfilled_categories'] !== []
+                                ? implode(', ', $fulfillment['unfulfilled_categories'])
+                                : 'remaining team members';
+                            EmergencyRequestStatusHistory::create([
+                                'emergency_request_id' => $alert->id,
+                                'from_status' => $alert->status,
+                                'to_status' => $alert->status,
+                                'changed_by' => $request->user()->id,
+                                'note' => "Completed {$catLabel} assignment; SOS remains open for {$pendingList}.",
+                                'changed_at' => now(),
+                            ]);
+                        }
+                    } elseif ($target === 'cancelled') {
+                        $remainingActive = VolunteerAssignment::where('emergency_request_id', $alert->id)
+                            ->where('assignment_type', 'emergency_request')
+                            ->whereIn('status', self::ACTIVE_STATUSES)
+                            ->orderBy('id')
+                            ->first();
+                        if ($remainingActive) {
+                            $alert->update(['assigned_volunteer_id' => $remainingActive->volunteer_id]);
+                        } else {
+                            $alert->update(['assigned_volunteer_id' => null]);
+                            $this->alertService->transitionStatus(
+                                $alert,
+                                'pending',
+                                $request->user()->id,
+                                $request->input('note') ?? 'Assignment cancelled.'
+                            );
+                        }
+                    } else {
+                        $this->alertService->transitionStatus(
+                            $alert,
+                            'in_progress',
+                            $request->user()->id,
+                            $request->input('note') ?? "Assignment moved to {$target}."
+                        );
                     }
-                    $this->alertService->transitionStatus(
-                        $alert,
-                        $alertTarget,
-                        $request->user()->id,
-                        $request->input('note') ?? "Assignment moved to {$target}."
-                    );
                 }
             }
 

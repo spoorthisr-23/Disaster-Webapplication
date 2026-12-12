@@ -100,6 +100,12 @@ export const api = {
   fulfillOrganizationSupplyRequest: (id) =>
     request(`/organization/supply-requests/${id}/fulfill`, { method: 'POST' }),
   getOrganizationCamps: () => request('/organization/camps'),
+  getOrganizationSosRequests: () => request('/organization/sos-requests'),
+  getOrganizationNearbyVolunteers: (sosId, params = '') =>
+    request(`/organization/sos-requests/${sosId}/nearby-volunteers${params}`),
+  assignOrganizationSosVolunteer: (sosId, data) =>
+    request(`/organization/sos-requests/${sosId}/assign-volunteer`, { method: 'POST', body: JSON.stringify(data) }),
+  getOrganizationSimulation: () => request('/organization/simulation/bengaluru'),
   createOrganizationCamp: (data) => request('/organization/camps', { method: 'POST', body: JSON.stringify(data) }),
   updateOrganizationCamp: (id, data) => request(`/organization/camps/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   getOrganizationCampAdmins: () => request('/organization/camp-admins'),
@@ -149,6 +155,7 @@ export const api = {
   adminResources: (params = '') => request(`/admin/resources${params}`),
   adminReports: () => request('/admin/reports'),
   adminActivityLogs: (params = '') => request(`/admin/activity-logs${params}`),
+  adminBengaluruSimulation: () => request('/admin/simulation/bengaluru'),
 
   // 12. Camp Admin Portal Operations (Scoped to Assigned Camp)
   campAdminOverview: () => request('/camp-admin/overview'),
@@ -193,4 +200,5 @@ export const api = {
   campAdminRecommendSos: (data) =>
     request('/camp-admin/recommendations', { method: 'POST', body: JSON.stringify(data) }),
   campAdminActivities: () => request('/camp-admin/activities'),
+  campAdminBengaluruSimulation: () => request('/camp-admin/simulation/bengaluru'),
 };

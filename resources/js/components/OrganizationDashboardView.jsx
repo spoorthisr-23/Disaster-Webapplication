@@ -4,6 +4,7 @@ import { StatusBadge } from './StatusBadge';
 import { OrganizationMapView } from './OrganizationMapView';
 import { OrgCampManagementSection } from './organization/OrgCampManagementSection';
 import { OrgCampSupplyRequestsSection } from './organization/OrgCampSupplyRequestsSection';
+import { SimulationMapPanel } from './shared/SimulationMapPanel';
 import { 
   LayoutDashboard,
   Package,
@@ -1321,6 +1322,8 @@ export function OrganizationDashboardView({
             onRetry={() => loadDashboard(selectedOrgId)}
           />
         )}
+
+        {activeSection === 'simulation' && <SimulationMapPanel role="organization" />}
       </div>
 
       {/* =====================================================================

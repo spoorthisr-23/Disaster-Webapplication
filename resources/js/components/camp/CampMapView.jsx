@@ -206,7 +206,7 @@ export function CampMapView({ onNavigateSection, focusedSosId = null, cachedMapD
               >
                 <Popup>
                   <div className="text-xs space-y-1">
-                    <p className="font-bold text-blue-700 flex items-center gap-1"><Tent className="w-3.5 h-3.5" /> {camp.shelter_name} (Assigned)</p>
+                    <p className="font-bold text-blue-700 flex items-center gap-1"><Tent className="w-3.5 h-3.5" /> {camp.simulation_code ? `[${camp.simulation_code}] ` : ''}{camp.shelter_name} (Assigned)</p>
                     <p>{camp.area}</p>
                     <p>Capacity: {camp.current_occupancy} / {camp.capacity} ({camp.available_capacity} free)</p>
                     <p>Status: <strong>{camp.status}</strong></p>
@@ -255,7 +255,7 @@ export function CampMapView({ onNavigateSection, focusedSosId = null, cachedMapD
                     <Popup>
                       <div className="text-xs space-y-1 max-w-[240px]">
                         <p className="font-bold text-rose-700 flex items-center gap-1">
-                          <AlertTriangle className="w-3.5 h-3.5" /> {s.tracking_code || s.request_number}
+                          <AlertTriangle className="w-3.5 h-3.5" /> {s.simulation_code ? `[${s.simulation_code}] ` : ''}{s.tracking_code || s.request_number}
                         </p>
                         <p><strong>Location:</strong> {s.location_name || 'GPS Distress'} ({Number(s.latitude).toFixed(4)}, {Number(s.longitude).toFixed(4)})</p>
                         <p><strong>Type:</strong> {s.emergency_type || s.disaster_type} · <strong>Severity:</strong> {s.priority}</p>

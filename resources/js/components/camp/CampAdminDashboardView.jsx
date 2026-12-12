@@ -7,6 +7,7 @@ import { CampPinVerificationSection } from './CampPinVerificationSection';
 import { CampVolunteerDetailPanel } from './CampVolunteerDetailPanel';
 import { NearbyVolunteerBadges } from '../shared/NearbyVolunteerBadges';
 import { ResourceCollectionSummary } from '../shared/ResourceCollectionSummary';
+import { SimulationMapPanel } from '../shared/SimulationMapPanel';
 import { Home, Users, UserCheck, Package, AlertTriangle, RefreshCw, Plus, Send, Activity, ArrowUpRight, Bell, MapPin, Check, Clock, Navigation, Eye, History } from 'lucide-react';
 
 export function CampAdminDashboardView({ activeSection = 'overview', setActiveSection, onUnreadCountChange }) {
@@ -26,6 +27,7 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
   const [nearbyParams, setNearbyParams] = useState({ radius_km: '50', freshness_minutes: '30' });
   const [assigningSosVol, setAssigningSosVol] = useState({});
   const [selectedVolBySos, setSelectedVolBySos] = useState({});
+  const [selectedCatBySos, setSelectedCatBySos] = useState({});
   const [assignmentNotesBySos, setAssignmentNotesBySos] = useState({});
   const [volunteerDetailState, setVolunteerDetailState] = useState({ open: false, loading: false, error: null, data: null, volunteerId: null, sosId: null });
   const [campAssignmentsData, setCampAssignmentsData] = useState(null);
@@ -91,7 +93,7 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
   };
 
   const loadSection = useCallback(async () => {
-    if (activeSection === 'map' || activeSection === 'attendance') {
+    if (activeSection === 'map' || activeSection === 'attendance' || activeSection === 'simulation') {
       setLoading(false);
       return;
     }
@@ -296,6 +298,10 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
       if (noteText) {
         payload.notes = noteText;
       }
+      const cat = selectedCatBySos[sosId];
+      if (cat) {
+        payload.assistance_category = cat;
+      }
       const res = await api.campAdminAssignVolunteer(sosId, payload);
       setSuccess(res.message || 'Volunteer approved and notified.');
       setSelectedVolBySos((prev) => ({ ...prev, [sosId]: null }));
@@ -308,6 +314,10 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
       setAssigningSosVol((prev) => ({ ...prev, [sosId]: null }));
     }
   };
+
+  if (activeSection === 'simulation') {
+    return <SimulationMapPanel role="camp_admin" />;
+  }
 
   if (activeSection === 'map') {
     return (
@@ -915,23 +925,37 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                           </div>
                         </div>
 
-                        {r.assigned_volunteer && (
-                          <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                            <div>
-                              <span className="font-bold text-[#172033]">Assigned Responder: </span>
-                              <span className="font-semibold text-blue-900">
-                                {r.assigned_volunteer.name} ({r.assigned_volunteer.volunteer_code})
+                        {((Array.isArray(r.assigned_volunteers) && r.assigned_volunteers.length > 0) || r.assigned_volunteer) && (
+                          <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-1.5 text-[11px]">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-bold text-[#172033]">
+                                Assigned Responders ({Array.isArray(r.assigned_volunteers) && r.assigned_volunteers.length > 0 ? r.assigned_volunteers.length : 1})
                               </span>
-                              {r.assigned_volunteer.phone ? <span className="text-[#5B6475]"> · {r.assigned_volunteer.phone}</span> : null}
-                              {r.assigned_volunteer.skills ? <span className="text-[#5B6475]"> · {r.assigned_volunteer.skills}</span> : null}
+                              {r.assistance_fulfillment?.remaining_to_assign?.length > 0 && (
+                                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold text-[10px]">
+                                  Remaining Needs: {r.assistance_fulfillment.remaining_to_assign.join(', ')}
+                                </span>
+                              )}
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleViewVolunteerDetails(r.assigned_volunteer.volunteer_id, r.id)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 font-semibold hover:bg-blue-50 cursor-pointer"
-                            >
-                              <Eye className="w-3 h-3" /> View Volunteer
-                            </button>
+                            {(Array.isArray(r.assigned_volunteers) && r.assigned_volunteers.length > 0 ? r.assigned_volunteers : [r.assigned_volunteer]).map((av) => (
+                              <div key={av.assignment_id || av.volunteer_id} className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <span className="font-semibold text-blue-900">
+                                    {av.name} ({av.volunteer_code})
+                                  </span>
+                                  {av.assistance_category ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-white border border-blue-200 text-blue-800 font-semibold">{av.assistance_category}</span> : null}
+                                  {av.phone ? <span className="text-[#5B6475]"> · {av.phone}</span> : null}
+                                  {av.skills ? <span className="text-[#5B6475]"> · {av.skills}</span> : null}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleViewVolunteerDetails(av.volunteer_id, r.id)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 font-semibold hover:bg-blue-50 cursor-pointer"
+                                >
+                                  <Eye className="w-3 h-3" /> View Volunteer
+                                </button>
+                              </div>
+                            ))}
                           </div>
                         )}
 
@@ -1072,6 +1096,21 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                               <p className="text-[11px] text-rose-700 font-medium">{nearbyBySos[r.id].error}</p>
                             ) : (
                               <>
+                                {Array.isArray(r.required_resources) && r.required_resources.length > 1 && (
+                                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                    <span className="font-semibold text-[#172033]">Assistance Category (Team Dispatch):</span>
+                                    <select
+                                      value={selectedCatBySos[r.id] ?? (r.assistance_fulfillment?.remaining_to_assign?.[0] || '')}
+                                      onChange={(e) => setSelectedCatBySos((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                                      className="h-7 px-2 rounded-lg border border-[#D8DEE8] bg-white font-semibold"
+                                    >
+                                      <option value="">General SOS</option>
+                                      {r.required_resources.map((cat) => (
+                                        <option key={cat} value={cat}>{cat}</option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                )}
                                 <ResourceCollectionSummary collection={nearbyBySos[r.id]?.data?.resource_collection} />
 
                                 {nearbyBySos[r.id]?.data?.recommended_volunteer ? (
@@ -1097,7 +1136,7 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                                       </button>
                                       <button
                                         type="button"
-                                        disabled={Boolean(assigningSosVol[r.id]) || Boolean(r.assigned_volunteer_id && ['assigned', 'accepted', 'in_progress'].includes(String(r.status).toLowerCase()))}
+                                        disabled={Boolean(assigningSosVol[r.id]) || (Boolean(r.assigned_volunteer_id && ['assigned', 'accepted', 'in_progress'].includes(String(r.status).toLowerCase())) && !(r.assistance_fulfillment?.remaining_to_assign?.length > 0))}
                                         onClick={() => handleApproveAndAssignVolunteer(r.id, nearbyBySos[r.id].data.recommended_volunteer.volunteer_id, assignmentNotesBySos[r.id])}
                                         className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                                       >
@@ -1123,7 +1162,8 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                                   <div className="space-y-1.5">
                                     {nearbyBySos[r.id].data.volunteers.map((v) => {
                                       const isSelected = selectedVolBySos[r.id] === v.volunteer_id;
-                                      const hasActiveAssignment = Boolean(r.assigned_volunteer_id && ['assigned', 'accepted', 'in_progress'].includes(String(r.status).toLowerCase()));
+                                      const hasActiveAssignment = Boolean(r.assigned_volunteer_id && ['assigned', 'accepted', 'in_progress'].includes(String(r.status).toLowerCase()))
+                                        && !(r.assistance_fulfillment?.remaining_to_assign?.length > 0);
                                       return (
                                         <div
                                           key={v.volunteer_id}

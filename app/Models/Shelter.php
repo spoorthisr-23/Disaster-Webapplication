@@ -16,6 +16,7 @@ class Shelter extends Model
 
     protected $fillable = [
         'shelter_name',
+        'simulation_code',
         'camp_type',
         'area',
         'address',
@@ -24,6 +25,7 @@ class Shelter extends Model
         'capacity',
         'current_occupancy',
         'status',
+        'is_simulation',
         'has_food',
         'has_water',
         'has_medical',
@@ -40,6 +42,7 @@ class Shelter extends Model
         'has_food' => 'boolean',
         'has_water' => 'boolean',
         'has_medical' => 'boolean',
+        'is_simulation' => 'boolean',
     ];
 
     public function organization(): BelongsTo

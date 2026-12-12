@@ -13,6 +13,7 @@ class EmergencyRequest extends Model
 
     protected $fillable = [
         'request_number',
+        'simulation_code',
         'client_message_id',
         'disaster_event_id',
         'request_type',
@@ -30,6 +31,7 @@ class EmergencyRequest extends Model
         'priority',
         'status',
         'source',
+        'is_simulation',
         'hop_count',
         'captured_at',
         'received_at',
@@ -47,6 +49,7 @@ class EmergencyRequest extends Model
         'required_resources' => 'array',
         'hop_count' => 'integer',
         'people_affected' => 'integer',
+        'is_simulation' => 'boolean',
         'captured_at' => 'datetime',
         'received_at' => 'datetime',
         'synced_at' => 'datetime',
@@ -88,6 +91,13 @@ class EmergencyRequest extends Model
     public function assignments(): HasMany
     {
         return $this->hasMany(VolunteerAssignment::class, 'emergency_request_id', 'id');
+    }
+
+    public function activeEmergencyAssignments(): HasMany
+    {
+        return $this->hasMany(VolunteerAssignment::class, 'emergency_request_id', 'id')
+            ->where('assignment_type', 'emergency_request')
+            ->whereIn('status', ['assigned', 'accepted', 'in_progress']);
     }
 
     public function offlineSyncRecord(): HasOne

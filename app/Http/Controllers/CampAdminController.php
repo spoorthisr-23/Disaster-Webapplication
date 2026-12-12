@@ -22,6 +22,7 @@ use App\Http\Requests\Management\NearbyVolunteersRequest;
 use App\Services\CampAdminNotificationService;
 use App\Services\EmergencyAlertService;
 use App\Services\NearbyVolunteerService;
+use App\Services\SimulationScenarioService;
 use App\Services\VolunteerDispatchService;
 use App\Services\VolunteerVerificationService;
 use App\Support\GeoDistance;
@@ -962,7 +963,8 @@ class CampAdminController extends Controller
                 isset($validated['notes']) && trim((string) $validated['notes']) !== ''
                     ? trim((string) $validated['notes'])
                     : "Approved and dispatched by Camp Admin ({$camp->shelter_name}).",
-                $camp
+                $camp,
+                $validated['assistance_category'] ?? null
             );
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
@@ -1080,6 +1082,8 @@ class CampAdminController extends Controller
             ->get()
             ->map(fn ($s) => [
                 'shelter_id' => $s->shelter_id,
+                'simulation_code' => $s->simulation_code,
+                'is_simulation' => (bool) ($s->is_simulation ?? false),
                 'shelter_name' => $s->shelter_name,
                 'camp_type' => $s->camp_type ?? 'shelter',
                 'area' => $s->area,
@@ -1110,6 +1114,7 @@ class CampAdminController extends Controller
             ->map(fn ($v) => [
                 'volunteer_id' => $v->volunteer_id,
                 'volunteer_code' => $v->volunteer_code ?? ('VOL-' . $v->volunteer_id),
+                'is_simulation' => (bool) ($v->is_simulation ?? false),
                 'name' => $v->name,
                 'assignment_status' => $v->assignment_status,
                 'latitude' => (float) $v->current_latitude,
@@ -1126,6 +1131,14 @@ class CampAdminController extends Controller
                 ->orderByDesc('id')
                 ->get(),
         ]);
+    }
+
+    /**
+     * Camp-scoped Bengaluru Eastern Corridor simulation view and scenario checks.
+     */
+    public function bengaluruSimulation(Request $request, SimulationScenarioService $simulationService): JsonResponse
+    {
+        return response()->json($simulationService->buildSimulationSnapshot($request->user()));
     }
 
     /**
@@ -1205,7 +1218,7 @@ class CampAdminController extends Controller
     {
         $relations = $withHistories
             ? ['disasterEvent', 'assignedVolunteer', 'statusHistories', 'assignments.volunteer', 'assignments.assignedByUser']
-            : ['disasterEvent', 'assignedVolunteer'];
+            : ['disasterEvent', 'assignedVolunteer', 'assignments.volunteer'];
 
         $rows = EmergencyRequest::with($relations)
             ->where('shelter_id', (int) $camp->shelter_id)
@@ -1277,6 +1290,8 @@ class CampAdminController extends Controller
             'allowed_next_statuses' => EmergencyAlertService::ALLOWED_TRANSITIONS[$normalizedStatus] ?? [],
             'source' => $r->source ?? 'web',
             'shelter_id' => $r->shelter_id,
+            'simulation_code' => $r->simulation_code,
+            'is_simulation' => (bool) ($r->is_simulation ?? false),
             'submitted_at' => ($r->received_at ?? $r->created_at)?->toIso8601String(),
             'created_at' => $r->created_at?->toIso8601String(),
             'updated_at' => $r->updated_at?->toIso8601String(),
@@ -1290,6 +1305,22 @@ class CampAdminController extends Controller
                 'phone' => $r->assignedVolunteer->phone,
                 'skills' => $r->assignedVolunteer->skills,
             ] : null,
+            'assigned_volunteers' => $r->relationLoaded('assignments')
+                ? $r->assignments
+                    ->where('assignment_type', 'emergency_request')
+                    ->whereIn('status', ['assigned', 'accepted', 'in_progress', 'completed'])
+                    ->map(fn ($a) => [
+                        'assignment_id' => $a->id,
+                        'volunteer_id' => $a->volunteer_id,
+                        'volunteer_code' => $a->volunteer?->volunteer_code ?? ('VOL-' . $a->volunteer_id),
+                        'name' => $a->volunteer?->name,
+                        'phone' => $a->volunteer?->phone,
+                        'skills' => $a->volunteer?->skills,
+                        'assistance_category' => $a->assistance_category,
+                        'status' => $a->status,
+                    ])->values()->all()
+                : [],
+            'assistance_fulfillment' => app(VolunteerDispatchService::class)->computeAssistanceFulfillment($r),
             'assignment_history' => $r->relationLoaded('assignments')
                 ? $this->formatAssignmentHistoryCollection(
                     $r->assignments->where('assignment_type', 'emergency_request')->sortByDesc('id')
@@ -1398,6 +1429,7 @@ class CampAdminController extends Controller
             'location_name' => $a->emergencyRequest?->location_name,
             'shelter_id' => $a->shelter_id,
             'assignment_type' => $a->assignment_type,
+            'assistance_category' => $a->assistance_category,
             'status' => $a->status,
             'notes' => $a->notes,
             'rejection_reason' => $a->rejection_reason,
@@ -1432,6 +1464,8 @@ class CampAdminController extends Controller
         return [
             'shelter_id' => $camp->shelter_id,
             'shelter_name' => $camp->shelter_name,
+            'simulation_code' => $camp->simulation_code,
+            'is_simulation' => (bool) ($camp->is_simulation ?? false),
             'camp_type' => $camp->camp_type ?? 'shelter',
             'area' => $camp->area,
             'address' => $camp->address,

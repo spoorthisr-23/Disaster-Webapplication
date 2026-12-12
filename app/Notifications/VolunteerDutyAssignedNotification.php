@@ -55,6 +55,7 @@ class VolunteerDutyAssignedNotification extends Notification
             'navigation_url' => $navigationUrl,
             'shelter_id' => $this->camp?->shelter_id ?? $this->alert->shelter_id,
             'camp_name' => $this->camp?->shelter_name,
+            'assistance_category' => $this->assignment->assistance_category,
             'notes' => $this->assignment->notes,
             'status' => $this->assignment->status,
             'assigned_by_name' => $this->assignedByName ?? 'Camp Admin',

@@ -16,6 +16,7 @@ class VolunteerAssignment extends Model
         'shelter_id',
         'assigned_by',
         'assignment_type',
+        'assistance_category',
         'status',
         'notes',
         'rejection_reason',

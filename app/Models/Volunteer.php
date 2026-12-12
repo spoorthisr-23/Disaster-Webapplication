@@ -17,6 +17,7 @@ class Volunteer extends Model
     protected $fillable = [
         'user_id',
         'volunteer_code',
+        'is_simulation',
         'pin_hash',
         'pin_expires_at',
         'pin_attempts',
@@ -43,6 +44,7 @@ class Volunteer extends Model
 
     protected $casts = [
         'is_available' => 'boolean',
+        'is_simulation' => 'boolean',
         'experience_years' => 'integer',
         'pin_attempts' => 'integer',
         'pin_expires_at' => 'datetime',
