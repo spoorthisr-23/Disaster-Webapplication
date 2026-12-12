@@ -14,7 +14,6 @@ import {
   LogIn,
   ShieldCheck,
   X,
-  ChevronDown,
   Activity,
   MapPin,
   Users,
@@ -23,6 +22,7 @@ import {
   KeyRound,
   ClipboardList,
   Eye,
+  Settings,
 } from 'lucide-react';
 
 export function Sidebar({
@@ -62,61 +62,27 @@ export function Sidebar({
   const adminNavItems = [
     { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
     { id: 'organizations', label: 'Organization Management', icon: Building2 },
+    { id: 'camps', label: 'Relief Camp Management', icon: Home },
     { id: 'users', label: 'User Management', icon: Users },
-    { id: 'disasters', label: 'Disaster Management', icon: ShieldAlert },
-    { id: 'sos', label: 'SOS Management', icon: AlertOctagon },
-    { id: 'rescue', label: 'Rescue Coordination', icon: LifeBuoy },
-    { id: 'camps', label: 'Relief Camp Monitoring', icon: Home },
-    { id: 'simulation', label: 'Bengaluru Simulation', icon: MapPin },
-    { id: 'resources', label: 'Resource Monitoring', icon: Package },
+    { id: 'volunteers', label: 'Volunteer Management', icon: HeartHandshake },
+    { id: 'monitoring', label: 'Platform Monitoring', icon: ShieldAlert },
     { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
     { id: 'logs', label: 'Activity Logs', icon: Activity },
   ];
 
-  // State to expand/collapse nested sub-attributes under Organization Command Hub
-  const [isOrgExpanded, setIsOrgExpanded] = useState(true);
-
-  // Nested attributes inside Organization Command Hub
-  const orgSubItems = [
-    { id: 'overview', label: 'Main Overview', icon: LayoutDashboard },
-    { id: 'map', label: 'Map View', icon: MapPin },
-    { id: 'simulation', label: 'Bengaluru Corridor Sim', icon: AlertTriangle },
-    { id: 'camp_management', label: 'Camp & Admin Management', icon: Users },
-    { id: 'shelters', label: 'Shelter Capacity Requests', icon: Home, badge: '585 free' },
-    { id: 'supply_requests', label: 'Camp Supply Requests', icon: ClipboardList },
-    { id: 'inventory', label: 'Resource Inventory', icon: Package },
-    { id: 'volunteers', label: 'Volunteer Roster', icon: HeartHandshake, badge: '2' },
-    { id: 'distributions', label: 'Distribution Ledger', icon: Share2 },
-    { id: 'activities', label: 'Recent Activities', icon: Activity },
+  // Simplified, non-redundant navigation for Organization Admin
+  const orgHubItems = [
+    { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
+    { id: 'camps', label: 'Relief Camps', icon: Home },
+    { id: 'camp_admins', label: 'Camp Admin Management', icon: Users },
+    { id: 'volunteers', label: 'Volunteer Management', icon: HeartHandshake },
+    { id: 'sos_rescue', label: 'SOS & Rescue Coordination', icon: LifeBuoy },
+    { id: 'inventory', label: 'Resource & Inventory Management', icon: Package },
+    { id: 'supply_requests', label: 'Supply Requests', icon: ClipboardList },
+    { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
   ];
 
-  // Section-based navigation items
-  const orgNavGroups = [
-    {
-      title: 'COMMAND HUB',
-      items: [
-        { id: 'organization', label: 'Organization Command Hub', icon: Building2 },
-        { id: 'dashboard', label: 'Operations Dashboard', icon: LayoutDashboard },
-      ],
-    },
-    {
-      title: 'FIELD LOGISTICS',
-      items: [
-        { id: 'resources', label: 'Resources & Warehouse', icon: Package },
-        { id: 'distributions', label: 'Distribution Ledger', icon: Share2 },
-        { id: 'shelters', label: 'Shelters Reference', icon: Home },
-        { id: 'volunteers', label: 'Volunteer Relief Force', icon: HeartHandshake },
-      ],
-    },
-    {
-      title: 'SITUATIONAL FEED',
-      items: [
-        { id: 'events', label: 'Disaster Events', icon: ShieldAlert },
-      ],
-    },
-  ];
-
-  const standardNavGroups = [
+  const navGroups = [
     {
       title: 'COMMAND CENTER',
       items: [
@@ -142,8 +108,6 @@ export function Sidebar({
       ],
     },
   ];
-
-  const navGroups = isOrg ? orgNavGroups : standardNavGroups;
 
   const handleSelect = (id) => {
     setActiveTab(id);
@@ -296,6 +260,71 @@ export function Sidebar({
                 <span className="truncate">Logout</span>
               </button>
             </div>
+          ) : isOrg ? (
+            <div className="space-y-6">
+              <div className="space-y-1">
+                <div className="px-3 pb-1.5 text-[10px] font-bold text-[#8896AB] tracking-wider uppercase">
+                  ORGANIZATION COMMAND HUB
+                </div>
+                {orgHubItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === 'organization' && orgActiveSection === item.id;
+
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('organization');
+                        if (setOrgActiveSection) setOrgActiveSection(item.id);
+                        if (isMobileOpen && setIsMobileOpen) setIsMobileOpen(false);
+                      }}
+                      title={item.label}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                        isActive
+                          ? 'bg-blue-600 text-white font-semibold shadow-xs'
+                          : 'text-[#5B6475] hover:text-[#172033] hover:bg-slate-100'
+                      }`}
+                    >
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#5B6475]'}`} />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-1">
+                <div className="px-3 pb-1.5 text-[10px] font-bold text-[#8896AB] tracking-wider uppercase">
+                  ACCOUNT
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('organization');
+                    if (setOrgActiveSection) setOrgActiveSection('profile');
+                    if (isMobileOpen && setIsMobileOpen) setIsMobileOpen(false);
+                  }}
+                  title="Profile & Settings"
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                    activeTab === 'organization' && orgActiveSection === 'profile'
+                      ? 'bg-blue-600 text-white font-semibold shadow-xs'
+                      : 'text-[#5B6475] hover:text-[#172033] hover:bg-slate-100'
+                  }`}
+                >
+                  <Settings className={`w-4 h-4 shrink-0 ${activeTab === 'organization' && orgActiveSection === 'profile' ? 'text-white' : 'text-[#5B6475]'}`} />
+                  <span className="truncate">Profile &amp; Settings</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  title="Logout"
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Logout</span>
+                </button>
+              </div>
+            </div>
           ) : (
             navGroups.map((group, gIdx) => (
             <div key={gIdx} className="space-y-1">
@@ -325,85 +354,7 @@ export function Sidebar({
                   );
                 }
 
-                // 2. Organization Command Hub with NESTED ATTRIBUTES
-                if (item.id === 'organization') {
-                  return (
-                    <div key={item.id} className="space-y-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleSelect('organization');
-                          setIsOrgExpanded((prev) => !prev);
-                        }}
-                        title={item.label}
-                        className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                          isActive
-                            ? 'bg-blue-600 text-white shadow-xs'
-                            : 'text-[#5B6475] hover:text-[#172033] hover:bg-slate-100'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#5B6475]'}`} />
-                          <span className="truncate">{item.label}</span>
-                        </div>
-                        <ChevronDown
-                          className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                            isOrgExpanded ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-
-                      {/* Nested Attributes inside Organization Command Hub */}
-                      {isOrgExpanded && (
-                        <div className="pl-3 pr-1 py-1 space-y-1 border-l-2 border-blue-100 ml-4 my-1">
-                          {orgSubItems.map((sub) => {
-                            const SubIcon = sub.icon;
-                            const isSubActive = activeTab === 'organization' && orgActiveSection === sub.id;
-
-                            return (
-                              <button
-                                key={sub.id}
-                                type="button"
-                                onClick={() => {
-                                  setActiveTab('organization');
-                                  if (setOrgActiveSection) {
-                                    setOrgActiveSection(sub.id);
-                                  }
-                                  if (isMobileOpen && setIsMobileOpen) {
-                                    setIsMobileOpen(false);
-                                  }
-                                }}
-                                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                                  isSubActive
-                                    ? 'bg-blue-50 text-blue-700 font-bold border border-blue-200'
-                                    : 'text-[#5B6475] hover:text-[#172033] hover:bg-slate-50 font-medium'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <SubIcon className={`w-3.5 h-3.5 shrink-0 ${isSubActive ? 'text-blue-600' : 'text-[#5B6475]'}`} />
-                                  <span className="truncate">{sub.label}</span>
-                                </div>
-                                {sub.badge && (
-                                  <span
-                                    className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                                      isSubActive
-                                        ? 'bg-blue-200/80 text-blue-900'
-                                        : 'bg-slate-100 text-[#5B6475]'
-                                    }`}
-                                  >
-                                    {sub.badge}
-                                  </span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                }
-
-                // 3. Standard Navigation Item
+                // 2. Standard Navigation Item
                 return (
                   <button
                     key={item.id}

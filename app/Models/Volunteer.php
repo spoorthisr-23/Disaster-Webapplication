@@ -32,6 +32,7 @@ class Volunteer extends Model
         'location_shared_at',
         'organization_id',
         'shelter_id',
+        'preferred_shelter_id',
         'is_available',
         'assignment_status',
         'current_activity',
@@ -67,6 +68,11 @@ class Volunteer extends Model
     public function shelter(): BelongsTo
     {
         return $this->belongsTo(Shelter::class, 'shelter_id', 'shelter_id');
+    }
+
+    public function preferredShelter(): BelongsTo
+    {
+        return $this->belongsTo(Shelter::class, 'preferred_shelter_id', 'shelter_id');
     }
 
     public function distributions(): HasMany

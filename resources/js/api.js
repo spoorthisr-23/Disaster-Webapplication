@@ -115,6 +115,14 @@ export const api = {
     request(`/organization/camp-admins/${id}/camp`, { method: 'PATCH', body: JSON.stringify({ shelter_id }) }),
   updateOrganizationCampAdminStatus: (id, is_active) =>
     request(`/organization/camp-admins/${id}/status`, { method: 'PATCH', body: JSON.stringify({ is_active }) }),
+  createOrganizationVolunteer: (data) =>
+    request('/organization/volunteers', { method: 'POST', body: JSON.stringify(data) }),
+  assignOrganizationVolunteerCamp: (id, payload) =>
+    request(`/organization/volunteers/${id}/camp`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  getOrganizationReports: () => request('/organization/reports'),
+  getOrganizationProfile: () => request('/organization/profile'),
+  updateOrganizationProfile: (data) =>
+    request('/organization/profile', { method: 'PUT', body: JSON.stringify(data) }),
 
   // 10. Auth Operations
   logout: () => request('/logout', { method: 'POST' }),
@@ -150,8 +158,13 @@ export const api = {
   adminAssignRescueVolunteer: (data) =>
     request('/admin/rescue-coordination/assign', { method: 'POST', body: JSON.stringify(data) }),
   adminCamps: (params = '') => request(`/admin/camps${params}`),
+  adminCreateCamp: (data) =>
+    request('/admin/camps', { method: 'POST', body: JSON.stringify(data) }),
+  adminUpdateCamp: (id, data) =>
+    request(`/admin/camps/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   adminAssignCampOrganization: (shelterId, organization_id) =>
     request(`/admin/camps/${shelterId}/organization`, { method: 'PATCH', body: JSON.stringify({ organization_id }) }),
+  adminVolunteers: (params = '') => request(`/admin/volunteers${params}`),
   adminResources: (params = '') => request(`/admin/resources${params}`),
   adminReports: () => request('/admin/reports'),
   adminActivityLogs: (params = '') => request(`/admin/activity-logs${params}`),

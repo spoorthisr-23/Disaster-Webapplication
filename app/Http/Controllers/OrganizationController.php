@@ -5,11 +5,14 @@ namespace App\Http\Controllers;
 use App\Http\Requests\CampAdmin\AssignCampVolunteerRequest;
 use App\Http\Requests\Management\NearbyVolunteersRequest;
 use App\Http\Requests\Organization\ApproveSupplyRequest;
+use App\Http\Requests\Organization\AssignVolunteerCampRequest;
 use App\Http\Requests\Organization\ReassignCampAdminRequest;
 use App\Http\Requests\Organization\RejectSupplyRequest;
 use App\Http\Requests\Organization\StoreCampAdminRequest;
 use App\Http\Requests\Organization\StoreOrgCampRequest;
+use App\Http\Requests\Organization\StoreOrgVolunteerRequest;
 use App\Http\Requests\Organization\UpdateOrgCampRequest;
+use App\Http\Requests\Organization\UpdateOrgProfileRequest;
 use App\Models\CampInventory;
 use App\Models\DisasterEvent;
 use App\Models\Organization;
@@ -31,6 +34,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -170,17 +174,26 @@ class OrganizationController extends Controller
         $allRequests = $requestsQuery->orderByDesc('created_at')->get();
 
         // 4. Volunteers in organization's operating area OR assigned to this organization
-        $volunteers = Volunteer::where(function ($q) use ($orgId, $org) {
-            $q->where('organization_id', $orgId);
-            if (!empty($org->area)) {
-                $q->orWhere('assigned_area', 'like', '%' . trim($org->area) . '%');
-            }
-        })->get();
+        $volunteers = Volunteer::with(['user:id,email,is_active'])
+            ->where(function ($q) use ($orgId, $org) {
+                $q->where('organization_id', $orgId);
+                if (!empty($org->area)) {
+                    $q->orWhere('assigned_area', 'like', '%' . trim($org->area) . '%');
+                }
+            })
+            ->get();
         $volunteersById = $volunteers->keyBy('volunteer_id');
 
         foreach ($volunteers as $vol) {
             if ($vol->shelter_id && $sheltersById->has($vol->shelter_id)) {
                 $vol->setRelation('shelter', $sheltersById->get($vol->shelter_id));
+            } elseif ($vol->shelter_id) {
+                $vol->loadMissing('shelter');
+            }
+            if ($vol->preferred_shelter_id && $sheltersById->has($vol->preferred_shelter_id)) {
+                $vol->setRelation('preferredShelter', $sheltersById->get($vol->preferred_shelter_id));
+            } elseif ($vol->preferred_shelter_id) {
+                $vol->loadMissing('preferredShelter');
             }
         }
 
@@ -229,6 +242,7 @@ class OrganizationController extends Controller
         $recentActivities = $this->buildRecentActivities($allRequests, $allDistributions, $volunteers);
 
         $pendingSupplyRequestsCount = 0;
+        $campInventories = collect();
         if (!empty($shelterIds)) {
             try {
                 $pendingSupplyRequestsCount = SupplyRequest::whereIn('shelter_id', $shelterIds)
@@ -237,6 +251,54 @@ class OrganizationController extends Controller
             } catch (\Illuminate\Database\QueryException) {
                 $pendingSupplyRequestsCount = 0;
             }
+            try {
+                $campInventories = CampInventory::with(['resource:resource_id,item_name,category,unit', 'shelter:shelter_id,shelter_name,area'])
+                    ->whereIn('shelter_id', $shelterIds)
+                    ->orderBy('shelter_id')
+                    ->get()
+                    ->map(fn (CampInventory $inv) => [
+                        'id' => $inv->id,
+                        'shelter_id' => (int) $inv->shelter_id,
+                        'shelter_name' => $inv->shelter?->shelter_name,
+                        'area' => $inv->shelter?->area,
+                        'resource_id' => (int) $inv->resource_id,
+                        'item_name' => $inv->resource?->item_name ?? ('Resource #' . $inv->resource_id),
+                        'category' => $inv->resource?->category,
+                        'unit' => $inv->resource?->unit,
+                        'quantity' => (int) $inv->quantity,
+                    ])
+                    ->values();
+            } catch (\Illuminate\Database\QueryException) {
+                $campInventories = collect();
+            }
+        }
+
+        $totalCampAdmins = User::whereIn('role', ['camp_head', 'camp_admin'])
+            ->where(function ($q) use ($orgId) {
+                $q->whereHas('shelter', fn ($sq) => $sq->where('organization_id', $orgId))
+                    ->orWhere(fn ($sq) => $sq->where('organization_id', $orgId)->whereNull('shelter_id'));
+            })
+            ->count();
+
+        $sosOnlyRequests = $allRequests->filter(function ($req) {
+            $type = strtolower((string) ($req->request_type ?? ''));
+            return ! in_array($type, ['shelter_expansion', 'new_shelter_request'], true)
+                && ! str_contains($type, 'shelter');
+        });
+        $activeSosRequestsCount = $sosOnlyRequests->filter(
+            fn ($req) => ! in_array(strtolower((string) $req->status), ['resolved', 'fulfilled', 'completed', 'rejected', 'cancelled'], true)
+        )->count();
+        $sosIds = $sosOnlyRequests->pluck('id')->all();
+        $activeRescueAssignmentsCount = 0;
+        if ($sosIds !== []) {
+            try {
+                $activeRescueAssignmentsCount = VolunteerAssignment::whereIn('emergency_request_id', $sosIds)
+                    ->where('assignment_type', 'emergency_request')
+                    ->whereIn('status', ['assigned', 'accepted', 'in_progress'])
+                    ->count();
+            } catch (\Illuminate\Database\QueryException) {
+                $activeRescueAssignmentsCount = 0;
+            }
         }
 
         return response()->json([
@@ -244,15 +306,27 @@ class OrganizationController extends Controller
                 'id' => $org->id,
                 'name' => $org->name,
                 'type' => $org->type,
+                'email' => $org->email,
+                'phone' => $org->phone,
                 'area' => $org->area,
+                'description' => $org->description,
                 'registration_number' => $org->registration_number,
                 'status' => $org->status,
             ],
             'statistics' => array_merge(
                 $this->buildMainStatistics($allRequests, $allDistributions, $volunteers, $resources),
-                ['pending_supply_requests' => $pendingSupplyRequestsCount]
+                [
+                    'total_relief_camps' => $shelters->count(),
+                    'total_camp_admins' => $totalCampAdmins,
+                    'total_volunteers' => $volunteers->count(),
+                    'available_volunteers' => $volunteers->where('is_available', true)->where('assignment_status', 'available')->count(),
+                    'active_sos_requests' => $activeSosRequestsCount,
+                    'active_rescue_assignments' => $activeRescueAssignmentsCount,
+                    'pending_supply_requests' => $pendingSupplyRequestsCount,
+                ]
             ),
             'inventory' => $this->buildInventorySummary($resources),
+            'camp_inventories' => $campInventories,
             'volunteers' => $this->buildVolunteerSummary($volunteers),
             'camps_and_shelters' => $shelterSummary,
             'shelters' => $shelterSummary,
@@ -632,11 +706,6 @@ class OrganizationController extends Controller
             'warehouse_location' => 'required|string|max:100',
         ]);
 
-        $resource = Resource::findOrFail((int) $validated['resource_id']);
-        if ((int) $resource->organization_id !== (int) $org->id) {
-            return response()->json(['message' => 'Resource does not belong to your organization.'], 403);
-        }
-
         $validated['organization_id'] = $org->id;
         $validated['last_updated'] = now();
 
@@ -835,11 +904,7 @@ class OrganizationController extends Controller
             return response()->json(['message' => 'Volunteer not found.'], 404);
         }
 
-        $inOrg = (int) $volunteer->organization_id === (int) $org->id;
-        $inArea = !empty($org->area) && stripos((string) ($volunteer->assigned_area ?? ''), trim($org->area)) !== false;
-        $inOrgCamp = $volunteer->shelter_id && Shelter::where('shelter_id', $volunteer->shelter_id)->where('organization_id', $org->id)->exists();
-
-        if (!$inOrg && !$inArea && !$inOrgCamp) {
+        if (!$this->volunteerBelongsToOrg($volunteer, $org)) {
             return response()->json(['message' => 'You do not have access to this volunteer record.'], 403);
         }
 
@@ -921,6 +986,12 @@ class OrganizationController extends Controller
                 'current_longitude' => $volunteer->current_longitude !== null ? (float) $volunteer->current_longitude : null,
                 'location_shared_at' => $volunteer->location_shared_at?->toIso8601String(),
                 'organization_name' => $volunteer->organization?->name,
+                'preferred_shelter_id' => $volunteer->preferred_shelter_id !== null ? (int) $volunteer->preferred_shelter_id : null,
+                'preferred_shelter' => $volunteer->preferredShelter ? [
+                    'shelter_id' => $volunteer->preferredShelter->shelter_id,
+                    'shelter_name' => $volunteer->preferredShelter->shelter_name,
+                    'area' => $volunteer->preferredShelter->area,
+                ] : null,
                 'shelter' => $volunteer->shelter ? [
                     'shelter_id' => $volunteer->shelter->shelter_id,
                     'shelter_name' => $volunteer->shelter->shelter_name,
@@ -1685,5 +1756,356 @@ class OrganizationController extends Controller
     public function bengaluruSimulation(Request $request, SimulationScenarioService $simulationService): JsonResponse
     {
         return response()->json($simulationService->buildSimulationSnapshot($request->user()));
+    }
+
+    /**
+     * Register a new volunteer strictly under the authenticated Organization Admin's organization.
+     */
+    public function storeVolunteer(StoreOrgVolunteerRequest $request): JsonResponse
+    {
+        $org = $this->resolveOrganization($request);
+        $validated = $request->validated();
+
+        $shelterId = $validated['shelter_id'] ?? null;
+        if ($shelterId !== null) {
+            $shelter = Shelter::where('shelter_id', (int) $shelterId)->first();
+            if (! $shelter || (int) $shelter->organization_id !== (int) $org->id) {
+                return response()->json(['message' => 'You can only assign volunteers to camps owned by your organization.'], 403);
+            }
+        }
+
+        $preferredShelterId = $validated['preferred_shelter_id'] ?? null;
+        if ($preferredShelterId !== null) {
+            $pref = Shelter::where('shelter_id', (int) $preferredShelterId)->first();
+            if (! $pref || (int) $pref->organization_id !== (int) $org->id) {
+                return response()->json(['message' => 'Preferred camp must belong to your organization.'], 403);
+            }
+        }
+
+        $volunteer = DB::transaction(function () use ($validated, $org, $shelterId, $preferredShelterId) {
+            $user = User::create([
+                'name' => trim((string) $validated['name']),
+                'email' => $validated['email'],
+                'password' => $validated['password'],
+                'role' => 'volunteer',
+                'is_active' => true,
+                'organization_id' => $org->id,
+                'shelter_id' => $shelterId,
+            ]);
+
+            $volunteer = Volunteer::create([
+                'user_id' => $user->id,
+                'name' => trim((string) $validated['name']),
+                'phone' => trim((string) $validated['phone']),
+                'skills' => isset($validated['skills']) ? trim((string) $validated['skills']) : null,
+                'assigned_area' => isset($validated['assigned_area']) ? trim((string) $validated['assigned_area']) : ($org->area ?? null),
+                'experience_years' => (int) ($validated['experience_years'] ?? 0),
+                'organization_id' => $org->id,
+                'shelter_id' => $shelterId,
+                'preferred_shelter_id' => $preferredShelterId,
+                'is_available' => array_key_exists('is_available', $validated) ? (bool) $validated['is_available'] : true,
+                'assignment_status' => 'available',
+                'created_at' => now(),
+            ]);
+
+            $volunteer->volunteer_code = 'VOL-' . now()->format('Y') . '-' . str_pad((string) $volunteer->volunteer_id, 4, '0', STR_PAD_LEFT);
+            $volunteer->save();
+            $user->update(['volunteer_id' => $volunteer->volunteer_id]);
+
+            return $volunteer->fresh(['user:id,email,is_active', 'shelter', 'preferredShelter']);
+        });
+
+        return response()->json([
+            'message' => "Volunteer '{$volunteer->name}' ({$volunteer->volunteer_code}) registered successfully.",
+            'volunteer' => $volunteer,
+        ], 201);
+    }
+
+    /**
+     * Approve or update a volunteer's camp assignment, synchronizing users.shelter_id and volunteers.shelter_id.
+     */
+    public function assignVolunteerCamp(AssignVolunteerCampRequest $request, int $id): JsonResponse
+    {
+        $org = $this->resolveOrganization($request);
+        $volunteer = Volunteer::with(['user', 'shelter', 'preferredShelter'])->find($id);
+
+        if (! $volunteer) {
+            return response()->json(['message' => 'Volunteer not found.'], 404);
+        }
+
+        if (! $this->volunteerBelongsToOrg($volunteer, $org)) {
+            return response()->json(['message' => 'This volunteer belongs to another organization.'], 403);
+        }
+
+        $validated = $request->validated();
+        $shelterId = $validated['shelter_id'] ?? null;
+        $shelter = null;
+        if ($shelterId !== null) {
+            $shelter = Shelter::where('shelter_id', (int) $shelterId)->first();
+            if (! $shelter || (int) $shelter->organization_id !== (int) $org->id) {
+                return response()->json(['message' => 'You can only assign volunteers to relief camps owned by your organization.'], 403);
+            }
+        }
+
+        $preferredShelterId = array_key_exists('preferred_shelter_id', $validated)
+            ? $validated['preferred_shelter_id']
+            : $volunteer->preferred_shelter_id;
+        if ($preferredShelterId !== null) {
+            $pref = Shelter::where('shelter_id', (int) $preferredShelterId)->first();
+            if (! $pref || (int) $pref->organization_id !== (int) $org->id) {
+                return response()->json(['message' => 'Preferred camp must belong to your organization.'], 403);
+            }
+        }
+
+        DB::transaction(function () use ($volunteer, $org, $shelterId, $preferredShelterId) {
+            // Camp placement preserves emergency availability status (architecture rule).
+            $volunteer->update([
+                'organization_id' => $org->id,
+                'shelter_id' => $shelterId,
+                'preferred_shelter_id' => $preferredShelterId,
+            ]);
+
+            if ($volunteer->user) {
+                $volunteer->user->update([
+                    'organization_id' => $org->id,
+                    'shelter_id' => $shelterId,
+                ]);
+            }
+        });
+
+        $fresh = $volunteer->fresh(['user:id,email,is_active', 'shelter', 'preferredShelter']);
+
+        return response()->json([
+            'message' => $shelter
+                ? "Assigned {$fresh->name} to {$shelter->shelter_name}."
+                : "Updated camp assignment for {$fresh->name}.",
+            'volunteer' => $fresh,
+        ]);
+    }
+
+    /**
+     * Organization-level analytics and operational reports strictly scoped to the authenticated organization.
+     */
+    public function reports(Request $request): JsonResponse
+    {
+        $org = $this->resolveOrganization($request);
+        $orgId = (int) $org->id;
+
+        $shelters = Shelter::where('organization_id', $orgId)->orderBy('shelter_name')->get();
+        $shelterIds = $shelters->pluck('shelter_id')->all();
+
+        $sosRequests = EmergencyRequest::with(['shelter:shelter_id,shelter_name', 'assignments.volunteer:volunteer_id,name,volunteer_code'])
+            ->where(function ($q) use ($orgId, $shelterIds) {
+                $q->where('organization_id', $orgId);
+                if ($shelterIds !== []) {
+                    $q->orWhereIn('shelter_id', $shelterIds);
+                }
+            })
+            ->whereNotIn('request_type', ['shelter_expansion', 'new_shelter_request'])
+            ->orderByDesc('id')
+            ->get();
+
+        $sosIds = $sosRequests->pluck('id')->all();
+        $assignments = $sosIds !== []
+            ? VolunteerAssignment::with(['volunteer:volunteer_id,name,volunteer_code', 'emergencyRequest:id,request_number,emergency_type,location_name,priority,status'])
+                ->whereIn('emergency_request_id', $sosIds)
+                ->orderByDesc('id')
+                ->get()
+            : collect();
+
+        $volunteers = Volunteer::where('organization_id', $orgId)->get();
+        $volunteerIds = $volunteers->pluck('volunteer_id')->all();
+        $attendanceCount = $volunteerIds !== [] ? VolunteerAttendance::whereIn('volunteer_id', $volunteerIds)->count() : 0;
+        $activityReportsCount = $volunteerIds !== [] ? VolunteerActivityReport::whereIn('volunteer_id', $volunteerIds)->count() : 0;
+
+        $resources = Resource::where('organization_id', $orgId)->get();
+        $resourceIds = $resources->pluck('resource_id')->all();
+        $distributions = Distribution::with('resource:resource_id,item_name,category,unit')
+            ->where(function ($q) use ($orgId, $resourceIds) {
+                $q->where('organization_id', $orgId);
+                if ($resourceIds !== []) {
+                    $q->orWhereIn('resource_id', $resourceIds);
+                }
+            })
+            ->orderByDesc('distributed_at')
+            ->get();
+
+        $supplyRequests = $shelterIds !== []
+            ? SupplyRequest::whereIn('shelter_id', $shelterIds)->get()
+            : collect();
+
+        $completedStatuses = ['resolved', 'fulfilled', 'completed'];
+        $completedSos = $sosRequests->filter(
+            fn (EmergencyRequest $r) => in_array(strtolower((string) $r->status), $completedStatuses, true)
+        );
+
+        return response()->json([
+            'organization' => ['id' => $org->id, 'name' => $org->name, 'area' => $org->area],
+            'camp_occupancy' => $shelters->map(function (Shelter $s) {
+                $cap = max(1, (int) $s->capacity);
+                $occ = (int) $s->current_occupancy;
+
+                return [
+                    'shelter_id' => (int) $s->shelter_id,
+                    'shelter_name' => $s->shelter_name,
+                    'area' => $s->area,
+                    'capacity' => (int) $s->capacity,
+                    'current_occupancy' => $occ,
+                    'available_capacity' => max(0, (int) $s->capacity - $occ),
+                    'occupancy_percent' => min(100, (int) round(($occ / $cap) * 100)),
+                    'status' => $s->status,
+                ];
+            })->values(),
+            'sos_response' => [
+                'total' => $sosRequests->count(),
+                'pending' => $sosRequests->filter(fn ($r) => strtolower((string) $r->status) === 'pending')->count(),
+                'active' => $sosRequests->filter(fn ($r) => in_array(strtolower((string) $r->status), ['processing', 'assigned', 'accepted', 'in_progress'], true))->count(),
+                'completed' => $completedSos->count(),
+                'by_priority' => $sosRequests->groupBy(fn ($r) => strtolower((string) ($r->priority ?? 'medium')))
+                    ->map(fn ($items, $priority) => ['priority' => $priority, 'count' => $items->count()])
+                    ->values(),
+            ],
+            'volunteer_activity' => [
+                'total_volunteers' => $volunteers->count(),
+                'available_volunteers' => $volunteers->where('is_available', true)->count(),
+                'total_assignments' => $assignments->count(),
+                'completed_assignments' => $assignments->where('status', 'completed')->count(),
+                'attendance_records' => $attendanceCount,
+                'field_reports' => $activityReportsCount,
+                'by_status' => $assignments->groupBy('status')
+                    ->map(fn ($items, $status) => ['status' => $status, 'count' => $items->count()])
+                    ->values(),
+            ],
+            'resource_distribution' => [
+                'total_stock_units' => (int) $resources->sum('quantity_available'),
+                'total_distributions' => $distributions->count(),
+                'total_units_distributed' => (int) $distributions->sum('quantity_distributed'),
+                'by_category' => $resources->groupBy('category')
+                    ->map(fn ($items, $cat) => ['category' => $cat ?: 'General', 'available_units' => (int) $items->sum('quantity_available')])
+                    ->values(),
+            ],
+            'supply_requests_summary' => [
+                'total' => $supplyRequests->count(),
+                'pending_review' => $supplyRequests->filter(fn ($r) => strtoupper((string) $r->status) === SupplyRequestService::STATUS_PENDING_REVIEW)->count(),
+                'approved' => $supplyRequests->filter(fn ($r) => strtoupper((string) $r->status) === SupplyRequestService::STATUS_APPROVED)->count(),
+                'fulfilled' => $supplyRequests->filter(fn ($r) => strtoupper((string) $r->status) === SupplyRequestService::STATUS_FULFILLED)->count(),
+                'rejected' => $supplyRequests->filter(fn ($r) => strtoupper((string) $r->status) === SupplyRequestService::STATUS_REJECTED)->count(),
+            ],
+            'completed_rescue_operations' => [
+                'total_completed' => $completedSos->count(),
+                'records' => $completedSos->take(15)->map(fn (EmergencyRequest $r) => [
+                    'id' => $r->id,
+                    'request_number' => $r->request_number,
+                    'emergency_type' => $r->emergency_type ?? $r->request_type,
+                    'location_name' => $r->location_name,
+                    'camp_name' => $r->shelter?->shelter_name,
+                    'people_affected' => (int) ($r->people_affected ?? 1),
+                    'status' => $r->status,
+                    'updated_at' => $r->updated_at?->toIso8601String(),
+                ])->values(),
+            ],
+        ]);
+    }
+
+    /**
+     * Get the authenticated Organization Admin account and organization profile.
+     */
+    public function profile(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $org = $this->resolveOrganization($request);
+
+        return response()->json([
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $user->role,
+            ],
+            'organization' => [
+                'id' => $org->id,
+                'name' => $org->name,
+                'type' => $org->type,
+                'registration_number' => $org->registration_number,
+                'email' => $org->email,
+                'phone' => $org->phone,
+                'area' => $org->area,
+                'status' => $org->status,
+                'description' => $org->description,
+            ],
+        ]);
+    }
+
+    /**
+     * Update the authenticated Organization Admin's user profile/password and owned organization details.
+     */
+    public function updateProfile(UpdateOrgProfileRequest $request): JsonResponse
+    {
+        $user = $request->user();
+        $org = $this->resolveOrganization($request);
+        $validated = $request->validated();
+
+        if (! empty($validated['new_password'])) {
+            if (! Hash::check((string) ($validated['current_password'] ?? ''), (string) $user->password)) {
+                return response()->json([
+                    'message' => 'Current password is incorrect.',
+                    'errors' => ['current_password' => ['Current password is incorrect.']],
+                ], 422);
+            }
+            $user->password = $validated['new_password'];
+        }
+
+        if (array_key_exists('name', $validated)) {
+            $user->name = trim((string) $validated['name']);
+        }
+        $user->save();
+
+        $orgUpdates = [];
+        if (array_key_exists('organization_name', $validated)) {
+            $orgUpdates['name'] = trim((string) $validated['organization_name']);
+        }
+        foreach (['phone', 'area', 'description'] as $field) {
+            if (array_key_exists($field, $validated)) {
+                $orgUpdates[$field] = is_string($validated[$field]) ? trim($validated[$field]) : $validated[$field];
+            }
+        }
+        if ($orgUpdates !== []) {
+            $org->update($orgUpdates);
+        }
+
+        return response()->json([
+            'message' => 'Organization profile and settings updated.',
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $user->role,
+            ],
+            'organization' => [
+                'id' => $org->id,
+                'name' => $org->name,
+                'type' => $org->type,
+                'registration_number' => $org->registration_number,
+                'email' => $org->email,
+                'phone' => $org->phone,
+                'area' => $org->area,
+                'status' => $org->status,
+                'description' => $org->description,
+            ],
+        ]);
+    }
+
+    private function volunteerBelongsToOrg(Volunteer $volunteer, Organization $org): bool
+    {
+        $orgId = (int) $org->id;
+        if ((int) ($volunteer->organization_id ?? 0) === $orgId) {
+            return true;
+        }
+        if (! empty($org->area) && stripos((string) ($volunteer->assigned_area ?? ''), trim($org->area)) !== false) {
+            return true;
+        }
+
+        return $volunteer->shelter_id
+            && Shelter::where('shelter_id', $volunteer->shelter_id)->where('organization_id', $orgId)->exists();
     }
 }

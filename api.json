@@ -83,6 +83,10 @@
                                                 "total_distributions": {
                                                     "type": "integer",
                                                     "minimum": 0
+                                                },
+                                                "total_users": {
+                                                    "type": "integer",
+                                                    "minimum": 0
                                                 }
                                             },
                                             "required": [
@@ -99,7 +103,8 @@
                                                 "total_disaster_events",
                                                 "total_resource_units",
                                                 "low_stock_resources",
-                                                "total_distributions"
+                                                "total_distributions",
+                                                "total_users"
                                             ]
                                         },
                                         "charts": {
@@ -3456,6 +3461,18 @@
                                                             "null"
                                                         ]
                                                     },
+                                                    "latitude": {
+                                                        "type": [
+                                                            "number",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "longitude": {
+                                                        "type": [
+                                                            "number",
+                                                            "null"
+                                                        ]
+                                                    },
                                                     "capacity": {
                                                         "type": "integer"
                                                     },
@@ -3501,7 +3518,26 @@
                                                         ]
                                                     },
                                                     "camp_admins": {
-                                                        "type": "string"
+                                                        "type": "array",
+                                                        "items": {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "id": {
+                                                                    "type": "string"
+                                                                },
+                                                                "name": {
+                                                                    "type": "string"
+                                                                },
+                                                                "email": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "id",
+                                                                "name",
+                                                                "email"
+                                                            ]
+                                                        }
                                                     }
                                                 },
                                                 "required": [
@@ -3510,6 +3546,8 @@
                                                     "camp_type",
                                                     "area",
                                                     "address",
+                                                    "latitude",
+                                                    "longitude",
                                                     "capacity",
                                                     "current_occupancy",
                                                     "available_capacity",
@@ -3536,6 +3574,370 @@
                                     "required": [
                                         "camps",
                                         "organizations"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            },
+            "post": {
+                "operationId": "admin.storeCamp",
+                "summary": "Register a new relief camp at the platform governance level",
+                "tags": [
+                    "Admin"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StoreAdminCampRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "camp": {
+                                            "type": "object",
+                                            "properties": {
+                                                "shelter_id": {
+                                                    "type": "integer"
+                                                },
+                                                "shelter_name": {
+                                                    "type": "string"
+                                                },
+                                                "camp_type": {
+                                                    "type": "string"
+                                                },
+                                                "area": {
+                                                    "type": "string"
+                                                },
+                                                "address": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "latitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "longitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "capacity": {
+                                                    "type": "integer"
+                                                },
+                                                "current_occupancy": {
+                                                    "type": "integer"
+                                                },
+                                                "available_capacity": {},
+                                                "occupancy_percent": {},
+                                                "status": {
+                                                    "type": "string"
+                                                },
+                                                "has_food": {
+                                                    "type": "boolean"
+                                                },
+                                                "has_water": {
+                                                    "type": "boolean"
+                                                },
+                                                "has_medical": {
+                                                    "type": "boolean"
+                                                },
+                                                "contact_person": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "contact_phone": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "organization_id": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "organization_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "camp_admins": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "string"
+                                                            },
+                                                            "name": {
+                                                                "type": "string"
+                                                            },
+                                                            "email": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "id",
+                                                            "name",
+                                                            "email"
+                                                        ]
+                                                    }
+                                                }
+                                            },
+                                            "required": [
+                                                "shelter_id",
+                                                "shelter_name",
+                                                "camp_type",
+                                                "area",
+                                                "address",
+                                                "latitude",
+                                                "longitude",
+                                                "capacity",
+                                                "current_occupancy",
+                                                "available_capacity",
+                                                "occupancy_percent",
+                                                "status",
+                                                "has_food",
+                                                "has_water",
+                                                "has_medical",
+                                                "contact_person",
+                                                "contact_phone",
+                                                "organization_id",
+                                                "organization_name",
+                                                "camp_admins"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "camp"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/admin/camps/{id}": {
+            "put": {
+                "operationId": "admin.updateCamp",
+                "summary": "Update a relief camp's GPS coordinates, district, address, capacity, operational status, or organization",
+                "tags": [
+                    "Admin"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateAdminCampRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "camp": {
+                                            "type": "object",
+                                            "properties": {
+                                                "shelter_id": {
+                                                    "type": "integer"
+                                                },
+                                                "shelter_name": {
+                                                    "type": "string"
+                                                },
+                                                "camp_type": {
+                                                    "type": "string"
+                                                },
+                                                "area": {
+                                                    "type": "string"
+                                                },
+                                                "address": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "latitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "longitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "capacity": {
+                                                    "type": "integer"
+                                                },
+                                                "current_occupancy": {
+                                                    "type": "integer"
+                                                },
+                                                "available_capacity": {},
+                                                "occupancy_percent": {},
+                                                "status": {
+                                                    "type": "string"
+                                                },
+                                                "has_food": {
+                                                    "type": "boolean"
+                                                },
+                                                "has_water": {
+                                                    "type": "boolean"
+                                                },
+                                                "has_medical": {
+                                                    "type": "boolean"
+                                                },
+                                                "contact_person": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "contact_phone": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "organization_id": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "organization_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "camp_admins": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "string"
+                                                            },
+                                                            "name": {
+                                                                "type": "string"
+                                                            },
+                                                            "email": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "id",
+                                                            "name",
+                                                            "email"
+                                                        ]
+                                                    }
+                                                }
+                                            },
+                                            "required": [
+                                                "shelter_id",
+                                                "shelter_name",
+                                                "camp_type",
+                                                "area",
+                                                "address",
+                                                "latitude",
+                                                "longitude",
+                                                "capacity",
+                                                "current_occupancy",
+                                                "available_capacity",
+                                                "occupancy_percent",
+                                                "status",
+                                                "has_food",
+                                                "has_water",
+                                                "has_medical",
+                                                "contact_person",
+                                                "contact_phone",
+                                                "organization_id",
+                                                "organization_name",
+                                                "camp_admins"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "camp"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Relief camp not found."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
                                     ]
                                 }
                             }
@@ -3651,6 +4053,157 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/admin/volunteers": {
+            "get": {
+                "operationId": "admin.volunteers",
+                "summary": "Platform-wide volunteer registration & account status monitoring across organizations",
+                "tags": [
+                    "Admin"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "volunteers": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "volunteer_id": {
+                                                        "type": "integer"
+                                                    },
+                                                    "volunteer_code": {
+                                                        "type": "string"
+                                                    },
+                                                    "user_id": {
+                                                        "type": [
+                                                            "integer",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "name": {
+                                                        "type": "string"
+                                                    },
+                                                    "email": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "user_is_active": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "phone": {
+                                                        "type": "string"
+                                                    },
+                                                    "skills": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "assigned_area": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "organization_id": {
+                                                        "type": [
+                                                            "integer",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "organization_name": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "shelter_id": {
+                                                        "type": [
+                                                            "integer",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "shelter_name": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "preferred_shelter_name": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "is_available": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "assignment_status": {
+                                                        "type": "string"
+                                                    },
+                                                    "location_shared_at": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "created_at": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    }
+                                                },
+                                                "required": [
+                                                    "volunteer_id",
+                                                    "volunteer_code",
+                                                    "user_id",
+                                                    "name",
+                                                    "email",
+                                                    "user_is_active",
+                                                    "phone",
+                                                    "skills",
+                                                    "assigned_area",
+                                                    "organization_id",
+                                                    "organization_name",
+                                                    "shelter_id",
+                                                    "shelter_name",
+                                                    "preferred_shelter_name",
+                                                    "is_available",
+                                                    "assignment_status",
+                                                    "location_shared_at",
+                                                    "created_at"
+                                                ]
+                                            }
+                                        },
+                                        "organizations": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/Organization"
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "volunteers",
+                                        "organizations"
+                                    ]
+                                }
+                            }
+                        }
                     },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
@@ -15245,7 +15798,7 @@
         },
         "/emergency-alerts/track/{trackingCode}": {
             "get": {
-                "operationId": "emergencyAlert.track_90",
+                "operationId": "emergencyAlert.track_95",
                 "summary": "Public anonymous tracking endpoint by server-generated tracking code.\nOmits personal contact fields to protect affected people's privacy",
                 "tags": [
                     "Emergency SOS",
@@ -15834,7 +16387,7 @@
         },
         "/v1/sos-requests/{trackingCode}": {
             "get": {
-                "operationId": "emergencyAlert.track_97",
+                "operationId": "emergencyAlert.track_102",
                 "summary": "Public anonymous tracking endpoint by server-generated tracking code.\nOmits personal contact fields to protect affected people's privacy",
                 "tags": [
                     "Emergency SOS",
@@ -18265,8 +18818,20 @@
                                                 "type": {
                                                     "type": "string"
                                                 },
+                                                "email": {
+                                                    "type": "string"
+                                                },
+                                                "phone": {
+                                                    "type": "string"
+                                                },
                                                 "area": {
                                                     "type": "string"
+                                                },
+                                                "description": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
                                                 },
                                                 "registration_number": {
                                                     "type": "string"
@@ -18279,7 +18844,10 @@
                                                 "id",
                                                 "name",
                                                 "type",
+                                                "email",
+                                                "phone",
                                                 "area",
+                                                "description",
                                                 "registration_number",
                                                 "status"
                                             ]
@@ -18314,6 +18882,30 @@
                                                 "total_people_assisted": {
                                                     "type": "number"
                                                 },
+                                                "total_relief_camps": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "total_camp_admins": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "total_volunteers": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "available_volunteers": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "active_sos_requests": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "active_rescue_assignments": {
+                                                    "type": "integer",
+                                                    "const": 0
+                                                },
                                                 "pending_supply_requests": {
                                                     "type": "integer",
                                                     "const": 0
@@ -18328,6 +18920,12 @@
                                                 "total_resources_distributed",
                                                 "active_volunteers",
                                                 "total_people_assisted",
+                                                "total_relief_camps",
+                                                "total_camp_admins",
+                                                "total_volunteers",
+                                                "available_volunteers",
+                                                "active_sos_requests",
+                                                "active_rescue_assignments",
                                                 "pending_supply_requests"
                                             ]
                                         },
@@ -18388,6 +18986,12 @@
                                                 "recently_received",
                                                 "all_items"
                                             ]
+                                        },
+                                        "camp_inventories": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
                                         },
                                         "volunteers": {
                                             "type": "object",
@@ -19001,6 +19605,7 @@
                                         "organization",
                                         "statistics",
                                         "inventory",
+                                        "camp_inventories",
                                         "volunteers",
                                         "camps_and_shelters",
                                         "shelters",
@@ -19710,6 +20315,34 @@
                                                         "null"
                                                     ]
                                                 },
+                                                "preferred_shelter_id": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "preferred_shelter": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "shelter_id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "shelter_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "area": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "shelter_id",
+                                                        "shelter_name",
+                                                        "area"
+                                                    ]
+                                                },
                                                 "shelter": {
                                                     "type": [
                                                         "object",
@@ -19760,6 +20393,8 @@
                                                 "current_longitude",
                                                 "location_shared_at",
                                                 "organization_name",
+                                                "preferred_shelter_id",
+                                                "preferred_shelter",
                                                 "shelter",
                                                 "created_at"
                                             ]
@@ -20200,25 +20835,6 @@
                                     "required": [
                                         "message",
                                         "data"
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "message": {
-                                            "type": "string",
-                                            "const": "Resource does not belong to your organization."
-                                        }
-                                    },
-                                    "required": [
-                                        "message"
                                     ]
                                 }
                             }
@@ -24678,6 +25294,723 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/organization/volunteers": {
+            "post": {
+                "operationId": "organization.storeVolunteer",
+                "summary": "Register a new volunteer strictly under the authenticated Organization Admin's organization",
+                "tags": [
+                    "Organization"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StoreOrgVolunteerRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "volunteer": {
+                                            "anyOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/Volunteer"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "volunteer"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Preferred camp must belong to your organization."
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "You can only assign volunteers to camps owned by your organization."
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/organization/volunteers/{id}/camp": {
+            "patch": {
+                "operationId": "organization.assignVolunteerCamp",
+                "summary": "Approve or update a volunteer's camp assignment, synchronizing users.shelter_id and volunteers.shelter_id",
+                "tags": [
+                    "Organization"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AssignVolunteerCampRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "volunteer": {
+                                            "anyOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/Volunteer"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "volunteer"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Preferred camp must belong to your organization."
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "You can only assign volunteers to relief camps owned by your organization."
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "This volunteer belongs to another organization."
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Volunteer not found."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/organization/reports": {
+            "get": {
+                "operationId": "organization.reports",
+                "summary": "Organization-level analytics and operational reports strictly scoped to the authenticated organization",
+                "tags": [
+                    "Organization"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "organization": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "area": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "name",
+                                                "area"
+                                            ]
+                                        },
+                                        "camp_occupancy": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "shelter_id": {
+                                                        "type": "integer"
+                                                    },
+                                                    "shelter_name": {
+                                                        "type": "string"
+                                                    },
+                                                    "area": {
+                                                        "type": "string"
+                                                    },
+                                                    "capacity": {
+                                                        "type": "integer"
+                                                    },
+                                                    "current_occupancy": {
+                                                        "type": "integer"
+                                                    },
+                                                    "available_capacity": {},
+                                                    "occupancy_percent": {},
+                                                    "status": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "shelter_id",
+                                                    "shelter_name",
+                                                    "area",
+                                                    "capacity",
+                                                    "current_occupancy",
+                                                    "available_capacity",
+                                                    "occupancy_percent",
+                                                    "status"
+                                                ]
+                                            }
+                                        },
+                                        "sos_response": {
+                                            "type": "object",
+                                            "properties": {
+                                                "total": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "pending": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "active": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "completed": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "by_priority": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "total",
+                                                "pending",
+                                                "active",
+                                                "completed",
+                                                "by_priority"
+                                            ]
+                                        },
+                                        "volunteer_activity": {
+                                            "type": "object",
+                                            "properties": {
+                                                "total_volunteers": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "available_volunteers": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "total_assignments": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "completed_assignments": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "attendance_records": {
+                                                    "type": "integer"
+                                                },
+                                                "field_reports": {
+                                                    "type": "integer"
+                                                },
+                                                "by_status": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "total_volunteers",
+                                                "available_volunteers",
+                                                "total_assignments",
+                                                "completed_assignments",
+                                                "attendance_records",
+                                                "field_reports",
+                                                "by_status"
+                                            ]
+                                        },
+                                        "resource_distribution": {
+                                            "type": "object",
+                                            "properties": {
+                                                "total_stock_units": {
+                                                    "type": "integer"
+                                                },
+                                                "total_distributions": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "total_units_distributed": {
+                                                    "type": "integer"
+                                                },
+                                                "by_category": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "total_stock_units",
+                                                "total_distributions",
+                                                "total_units_distributed",
+                                                "by_category"
+                                            ]
+                                        },
+                                        "supply_requests_summary": {
+                                            "type": "object",
+                                            "properties": {
+                                                "total": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "pending_review": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "approved": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "fulfilled": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "rejected": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                }
+                                            },
+                                            "required": [
+                                                "total",
+                                                "pending_review",
+                                                "approved",
+                                                "fulfilled",
+                                                "rejected"
+                                            ]
+                                        },
+                                        "completed_rescue_operations": {
+                                            "type": "object",
+                                            "properties": {
+                                                "total_completed": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "records": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "integer"
+                                                            },
+                                                            "request_number": {
+                                                                "type": "string"
+                                                            },
+                                                            "emergency_type": {
+                                                                "type": "string"
+                                                            },
+                                                            "location_name": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "camp_name": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "people_affected": {
+                                                                "type": "integer"
+                                                            },
+                                                            "status": {
+                                                                "type": "string"
+                                                            },
+                                                            "updated_at": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "id",
+                                                            "request_number",
+                                                            "emergency_type",
+                                                            "location_name",
+                                                            "camp_name",
+                                                            "people_affected",
+                                                            "status",
+                                                            "updated_at"
+                                                        ]
+                                                    }
+                                                }
+                                            },
+                                            "required": [
+                                                "total_completed",
+                                                "records"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "organization",
+                                        "camp_occupancy",
+                                        "sos_response",
+                                        "volunteer_activity",
+                                        "resource_distribution",
+                                        "supply_requests_summary",
+                                        "completed_rescue_operations"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/organization/profile": {
+            "get": {
+                "operationId": "organization.profile",
+                "summary": "Get the authenticated Organization Admin account and organization profile",
+                "tags": [
+                    "Organization"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "user": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "email": {
+                                                    "type": "string"
+                                                },
+                                                "role": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "name",
+                                                "email",
+                                                "role"
+                                            ]
+                                        },
+                                        "organization": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "type": {
+                                                    "type": "string"
+                                                },
+                                                "registration_number": {
+                                                    "type": "string"
+                                                },
+                                                "email": {
+                                                    "type": "string"
+                                                },
+                                                "phone": {
+                                                    "type": "string"
+                                                },
+                                                "area": {
+                                                    "type": "string"
+                                                },
+                                                "status": {
+                                                    "type": "string"
+                                                },
+                                                "description": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "name",
+                                                "type",
+                                                "registration_number",
+                                                "email",
+                                                "phone",
+                                                "area",
+                                                "status",
+                                                "description"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "user",
+                                        "organization"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            },
+            "put": {
+                "operationId": "organization.updateProfile",
+                "summary": "Update the authenticated Organization Admin's user profile/password and owned organization details",
+                "tags": [
+                    "Organization"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateOrgProfileRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Organization profile and settings updated."
+                                        },
+                                        "user": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "email": {
+                                                    "type": "string"
+                                                },
+                                                "role": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "name",
+                                                "email",
+                                                "role"
+                                            ]
+                                        },
+                                        "organization": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "type": {
+                                                    "type": "string"
+                                                },
+                                                "registration_number": {
+                                                    "type": "string"
+                                                },
+                                                "email": {
+                                                    "type": "string"
+                                                },
+                                                "phone": {
+                                                    "type": "string"
+                                                },
+                                                "area": {
+                                                    "type": "string"
+                                                },
+                                                "status": {
+                                                    "type": "string"
+                                                },
+                                                "description": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "name",
+                                                "type",
+                                                "registration_number",
+                                                "email",
+                                                "phone",
+                                                "area",
+                                                "status",
+                                                "description"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "user",
+                                        "organization"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
@@ -29985,6 +31318,24 @@
                 ],
                 "title": "AssignCampVolunteerRequest"
             },
+            "AssignVolunteerCampRequest": {
+                "type": "object",
+                "properties": {
+                    "shelter_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "preferred_shelter_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    }
+                },
+                "title": "AssignVolunteerCampRequest"
+            },
             "CampRecommendation": {
                 "type": "object",
                 "properties": {
@@ -30926,6 +32277,124 @@
                 ],
                 "title": "StoreActivityReportRequest"
             },
+            "StoreAdminCampRequest": {
+                "type": "object",
+                "properties": {
+                    "shelter_name": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 150
+                    },
+                    "camp_type": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "enum": [
+                            "shelter",
+                            "relief_camp",
+                            "medical_camp",
+                            null
+                        ]
+                    },
+                    "area": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 100
+                    },
+                    "address": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 500
+                    },
+                    "latitude": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "minimum": -90,
+                        "maximum": 90
+                    },
+                    "longitude": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "minimum": -180,
+                        "maximum": 180
+                    },
+                    "capacity": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50000
+                    },
+                    "current_occupancy": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "minimum": 0
+                    },
+                    "status": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "enum": [
+                            "OPEN",
+                            "FULL",
+                            "CLOSED",
+                            null
+                        ]
+                    },
+                    "has_food": {
+                        "type": [
+                            "boolean",
+                            "null"
+                        ]
+                    },
+                    "has_water": {
+                        "type": [
+                            "boolean",
+                            "null"
+                        ]
+                    },
+                    "has_medical": {
+                        "type": [
+                            "boolean",
+                            "null"
+                        ]
+                    },
+                    "contact_person": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 100
+                    },
+                    "contact_phone": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 30
+                    },
+                    "organization_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    }
+                },
+                "required": [
+                    "shelter_name",
+                    "area",
+                    "capacity"
+                ],
+                "title": "StoreAdminCampRequest"
+            },
             "StoreAssignmentRequest": {
                 "type": "object",
                 "properties": {
@@ -31371,6 +32840,78 @@
                     "capacity"
                 ],
                 "title": "StoreOrgCampRequest"
+            },
+            "StoreOrgVolunteerRequest": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 120
+                    },
+                    "email": {
+                        "type": "string",
+                        "format": "email",
+                        "maxLength": 255
+                    },
+                    "password": {
+                        "type": "string",
+                        "minLength": 8,
+                        "maxLength": 128
+                    },
+                    "phone": {
+                        "type": "string",
+                        "minLength": 5,
+                        "maxLength": 30
+                    },
+                    "skills": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 255
+                    },
+                    "assigned_area": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 100
+                    },
+                    "experience_years": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "minimum": 0,
+                        "maximum": 70
+                    },
+                    "shelter_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "preferred_shelter_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "is_available": {
+                        "type": [
+                            "boolean",
+                            "null"
+                        ]
+                    }
+                },
+                "required": [
+                    "name",
+                    "email",
+                    "password",
+                    "phone"
+                ],
+                "title": "StoreOrgVolunteerRequest"
             },
             "StoreOrganizationRequest": {
                 "type": "object",
@@ -31939,6 +33480,106 @@
                 ],
                 "title": "SyncOfflineAlertsRequest"
             },
+            "UpdateAdminCampRequest": {
+                "type": "object",
+                "properties": {
+                    "shelter_name": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 150
+                    },
+                    "camp_type": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "enum": [
+                            "shelter",
+                            "relief_camp",
+                            "medical_camp",
+                            null
+                        ]
+                    },
+                    "area": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 100
+                    },
+                    "address": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 500
+                    },
+                    "latitude": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "minimum": -90,
+                        "maximum": 90
+                    },
+                    "longitude": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "minimum": -180,
+                        "maximum": 180
+                    },
+                    "capacity": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50000
+                    },
+                    "current_occupancy": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "minimum": 0
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "OPEN",
+                            "FULL",
+                            "CLOSED"
+                        ]
+                    },
+                    "has_food": {
+                        "type": "boolean"
+                    },
+                    "has_water": {
+                        "type": "boolean"
+                    },
+                    "has_medical": {
+                        "type": "boolean"
+                    },
+                    "contact_person": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 100
+                    },
+                    "contact_phone": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 30
+                    },
+                    "organization_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    }
+                },
+                "title": "UpdateAdminCampRequest"
+            },
             "UpdateAssignmentStatusRequest": {
                 "type": "object",
                 "properties": {
@@ -32107,6 +33748,61 @@
                     }
                 },
                 "title": "UpdateOrgCampRequest"
+            },
+            "UpdateOrgProfileRequest": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 120
+                    },
+                    "current_password": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "new_password": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "minLength": 8,
+                        "maxLength": 128
+                    },
+                    "organization_name": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 200
+                    },
+                    "phone": {
+                        "type": "string",
+                        "minLength": 5,
+                        "maxLength": 30
+                    },
+                    "area": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 100
+                    },
+                    "description": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 1000
+                    },
+                    "new_password_confirmation": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "minLength": 8,
+                        "maxLength": 128
+                    }
+                },
+                "title": "UpdateOrgProfileRequest"
             },
             "UpdateShelterOccupancyRequest": {
                 "type": "object",
@@ -32400,6 +34096,12 @@
                             "null"
                         ]
                     },
+                    "preferred_shelter_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
                     "is_available": {
                         "type": "boolean"
                     },
@@ -32437,6 +34139,7 @@
                     "location_shared_at",
                     "organization_id",
                     "shelter_id",
+                    "preferred_shelter_id",
                     "is_available",
                     "assignment_status",
                     "current_activity",

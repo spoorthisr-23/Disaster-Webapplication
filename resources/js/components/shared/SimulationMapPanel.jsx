@@ -36,16 +36,20 @@ function createSimIcon(kind, code) {
   });
 }
 
-function FitCorridorBounds({ points }) {
+function FocusCorridor({ points, focusTarget }) {
   const map = useMap();
   useEffect(() => {
+    if (focusTarget && focusTarget[0] !== null && focusTarget[1] !== null) {
+      map.setView(focusTarget, 14, { animate: true });
+      return;
+    }
     if (!points || points.length === 0) return;
     if (points.length === 1) {
       map.setView(points[0], 13, { animate: true });
       return;
     }
     map.fitBounds(points, { padding: [40, 40], maxZoom: 13 });
-  }, [map, points]);
+  }, [map, points, focusTarget]);
   return null;
 }
 
@@ -55,6 +59,8 @@ export function SimulationMapPanel({ role = 'admin' }) {
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
   const [selectedMarker, setSelectedMarker] = useState(null);
+  const [activeDirectory, setActiveDirectory] = useState('all'); // all | camp | sos | volunteer | vol010
+  const [focusTarget, setFocusTarget] = useState(null);
   const [nearbyBySos, setNearbyBySos] = useState({});
   const [categoryBySos, setCategoryBySos] = useState({});
   const [assigningKey, setAssigningKey] = useState(null);
@@ -117,8 +123,29 @@ export function SimulationMapPanel({ role = 'admin' }) {
     }
   };
 
+  const selectItem = (kind, data) => {
+    setSelectedMarker({ kind, data });
+    if (data?.latitude !== null && data?.longitude !== null && data?.latitude !== undefined && data?.longitude !== undefined) {
+      setFocusTarget([data.latitude, data.longitude]);
+    }
+  };
+
+  const handleSelectSummaryCard = (tab) => {
+    setActiveDirectory((prev) => (prev === tab ? 'all' : tab));
+    setFocusTarget(null);
+    if (tab === 'camp' && (simData?.camps || []).length > 0) {
+      selectItem('camp', simData.camps[0]);
+    } else if (tab === 'sos' && (simData?.sos_requests || []).length > 0) {
+      selectItem('sos', simData.sos_requests[0]);
+    } else if (tab === 'volunteer' && (simData?.volunteers || []).length > 0) {
+      selectItem('volunteer', simData.volunteers[0]);
+    } else if (tab === 'vol010') {
+      setSelectedMarker(null);
+    }
+  };
+
   const handleDispatch = async (sos, volunteerId) => {
-    const cat = categoryBySos[sos.id] || sos.assistance_fulfillment?.remaining_to_assign?.[0] || '';
+    const cat = categoryBySos[sos.id] ?? (sos.assistance_fulfillment?.remaining_to_assign?.[0] || '');
     setAssigningKey(`${sos.id}-${volunteerId}`);
     setError(null);
     setSuccess(null);
@@ -192,30 +219,54 @@ export function SimulationMapPanel({ role = 'admin' }) {
 
       <AdminBanner error={error} success={success} onDismiss={() => { setError(null); setSuccess(null); }} />
 
-      {/* Summary Counters */}
+      {/* Interactive Summary Counters */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white rounded-2xl border border-[#D8DEE8] p-4">
+        <button
+          type="button"
+          onClick={() => handleSelectSummaryCard('camp')}
+          className={`text-left bg-white rounded-2xl border p-4 transition cursor-pointer ${
+            activeDirectory === 'camp' ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-[#D8DEE8] hover:border-emerald-300'
+          }`}
+        >
           <p className="text-[#5B6475]">Operational Sim Camps</p>
           <p className="text-xl font-extrabold text-emerald-700 mt-1">{summary.camps_count ?? 0}</p>
           <p className="text-[11px] text-[#5B6475]">{summary.total_available_capacity ?? 0} / {summary.total_capacity ?? 0} available capacity</p>
-        </div>
-        <div className="bg-white rounded-2xl border border-[#D8DEE8] p-4">
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSelectSummaryCard('sos')}
+          className={`text-left bg-white rounded-2xl border p-4 transition cursor-pointer ${
+            activeDirectory === 'sos' ? 'border-rose-500 ring-2 ring-rose-200' : 'border-[#D8DEE8] hover:border-rose-300'
+          }`}
+        >
           <p className="text-[#5B6475]">Simulation SOS Requests</p>
           <p className="text-xl font-extrabold text-rose-600 mt-1">{summary.sos_count ?? 0}</p>
           <p className="text-[11px] text-[#5B6475]">Includes multi-need SOS-001</p>
-        </div>
-        <div className="bg-white rounded-2xl border border-[#D8DEE8] p-4">
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSelectSummaryCard('volunteer')}
+          className={`text-left bg-white rounded-2xl border p-4 transition cursor-pointer ${
+            activeDirectory === 'volunteer' ? 'border-blue-500 ring-2 ring-blue-200' : 'border-[#D8DEE8] hover:border-blue-300'
+          }`}
+        >
           <p className="text-[#5B6475]">Simulation Volunteers</p>
           <p className="text-xl font-extrabold text-blue-700 mt-1">{summary.volunteers_count ?? 0}</p>
           <p className="text-[11px] text-[#5B6475]">VOL-001..VOL-009 (live corridor GPS)</p>
-        </div>
-        <div className="bg-white rounded-2xl border border-[#D8DEE8] p-4">
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSelectSummaryCard('vol010')}
+          className={`text-left bg-white rounded-2xl border p-4 transition cursor-pointer ${
+            activeDirectory === 'vol010' ? 'border-amber-500 ring-2 ring-amber-200' : 'border-[#D8DEE8] hover:border-amber-300'
+          }`}
+        >
           <p className="text-[#5B6475]">VOL-010 Verification</p>
           <p className={`text-sm font-extrabold mt-1 ${vol010?.exists ? 'text-emerald-700' : 'text-amber-700'}`}>
             {vol010?.exists ? 'Exists' : 'Not Created (Verified Missing)'}
           </p>
-          <p className="text-[11px] text-[#5B6475]">Never silently invented</p>
-        </div>
+          <p className="text-[11px] text-[#5B6475]">Click to inspect audit &amp; alternative</p>
+        </button>
       </div>
 
       {/* Map + Selected Marker Card */}
@@ -223,10 +274,35 @@ export function SimulationMapPanel({ role = 'admin' }) {
         <div className="lg:col-span-2 bg-white rounded-2xl border border-[#D8DEE8] overflow-hidden min-h-[430px]">
           <div className="px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
             <span className="font-bold text-[#172033]">Eastern Bengaluru Corridor Interactive Map</span>
-            <div className="flex flex-wrap items-center gap-3 text-[11px]">
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700"><Tent className="w-3.5 h-3.5" /> Camps ({camps.length})</span>
-              <span className="inline-flex items-center gap-1 font-semibold text-rose-700"><AlertTriangle className="w-3.5 h-3.5" /> SOS ({sosList.length})</span>
-              <span className="inline-flex items-center gap-1 font-semibold text-blue-700"><HeartHandshake className="w-3.5 h-3.5" /> Volunteers ({volunteers.length})</span>
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <button
+                type="button"
+                onClick={() => { setActiveDirectory('all'); setFocusTarget(null); }}
+                className={`px-2 py-0.5 rounded-full font-semibold cursor-pointer ${activeDirectory === 'all' ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-700'}`}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectSummaryCard('camp')}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold cursor-pointer ${activeDirectory === 'camp' ? 'bg-emerald-700 text-white' : 'text-emerald-700 hover:bg-emerald-50'}`}
+              >
+                <Tent className="w-3.5 h-3.5" /> Camps ({camps.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectSummaryCard('sos')}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold cursor-pointer ${activeDirectory === 'sos' ? 'bg-rose-700 text-white' : 'text-rose-700 hover:bg-rose-50'}`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5" /> SOS ({sosList.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectSummaryCard('volunteer')}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold cursor-pointer ${activeDirectory === 'volunteer' ? 'bg-blue-700 text-white' : 'text-blue-700 hover:bg-blue-50'}`}
+              >
+                <HeartHandshake className="w-3.5 h-3.5" /> Volunteers ({volunteers.length})
+              </button>
             </div>
           </div>
           <MapContainer center={CORRIDOR_CENTER} zoom={12} className="w-full h-[410px] z-0">
@@ -234,14 +310,14 @@ export function SimulationMapPanel({ role = 'admin' }) {
               attribution="&copy; OpenStreetMap contributors"
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
-            <FitCorridorBounds points={boundsPoints} />
+            <FocusCorridor points={boundsPoints} focusTarget={focusTarget} />
 
-            {camps.filter((c) => c.latitude !== null && c.longitude !== null).map((c) => (
+            {(activeDirectory === 'all' || activeDirectory === 'camp') && camps.filter((c) => c.latitude !== null && c.longitude !== null).map((c) => (
               <Marker
                 key={`sim-camp-${c.shelter_id}`}
                 position={[c.latitude, c.longitude]}
                 icon={createSimIcon('camp', c.simulation_code || `CAMP#${c.shelter_id}`)}
-                eventHandlers={{ click: () => setSelectedMarker({ kind: 'camp', data: c }) }}
+                eventHandlers={{ click: () => selectItem('camp', c) }}
               >
                 <Popup>
                   <div className="text-xs space-y-1">
@@ -254,12 +330,12 @@ export function SimulationMapPanel({ role = 'admin' }) {
               </Marker>
             ))}
 
-            {sosList.filter((s) => s.latitude !== null && s.longitude !== null).map((s) => (
+            {(activeDirectory === 'all' || activeDirectory === 'sos' || activeDirectory === 'vol010') && sosList.filter((s) => s.latitude !== null && s.longitude !== null).map((s) => (
               <Marker
                 key={`sim-sos-${s.id}`}
                 position={[s.latitude, s.longitude]}
                 icon={createSimIcon('sos', s.simulation_code || s.tracking_code)}
-                eventHandlers={{ click: () => setSelectedMarker({ kind: 'sos', data: s }) }}
+                eventHandlers={{ click: () => selectItem('sos', s) }}
               >
                 <Popup>
                   <div className="text-xs space-y-1">
@@ -272,12 +348,12 @@ export function SimulationMapPanel({ role = 'admin' }) {
               </Marker>
             ))}
 
-            {volunteers.filter((v) => v.latitude !== null && v.longitude !== null).map((v) => (
+            {(activeDirectory === 'all' || activeDirectory === 'volunteer') && volunteers.filter((v) => v.latitude !== null && v.longitude !== null).map((v) => (
               <Marker
                 key={`sim-vol-${v.volunteer_id}`}
                 position={[v.latitude, v.longitude]}
                 icon={createSimIcon('volunteer', v.volunteer_code)}
-                eventHandlers={{ click: () => setSelectedMarker({ kind: 'volunteer', data: v }) }}
+                eventHandlers={{ click: () => selectItem('volunteer', v) }}
               >
                 <Popup>
                   <div className="text-xs space-y-1">
@@ -292,11 +368,68 @@ export function SimulationMapPanel({ role = 'admin' }) {
           </MapContainer>
         </div>
 
-        {/* Selected Marker Inspector + VOL-010 Report */}
-        <div className="bg-white rounded-2xl border border-[#D8DEE8] p-4 space-y-3">
+        {/* Selected Marker Inspector + Directory Picker + VOL-010 Report */}
+        <div className="bg-white rounded-2xl border border-[#D8DEE8] p-4 space-y-3 max-h-[470px] overflow-y-auto">
           <h3 className="text-sm font-bold text-[#172033] flex items-center gap-1.5">
             <MapPin className="w-4 h-4 text-blue-600" /> Selected Marker Inspector
           </h3>
+
+          {activeDirectory === 'camp' && camps.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {camps.map((c) => (
+                <button
+                  key={`pick-camp-${c.shelter_id}`}
+                  type="button"
+                  onClick={() => selectItem('camp', c)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    selectedMarker?.kind === 'camp' && selectedMarker.data.shelter_id === c.shelter_id
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  }`}
+                >
+                  {c.simulation_code} · {c.area}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeDirectory === 'sos' && sosList.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {sosList.map((s) => (
+                <button
+                  key={`pick-sos-${s.id}`}
+                  type="button"
+                  onClick={() => selectItem('sos', s)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    selectedMarker?.kind === 'sos' && selectedMarker.data.id === s.id
+                      ? 'bg-rose-600 text-white border-rose-600'
+                      : 'bg-rose-50 text-rose-800 border-rose-200'
+                  }`}
+                >
+                  {s.simulation_code} · {s.locality}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeDirectory === 'volunteer' && volunteers.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {volunteers.map((v) => (
+                <button
+                  key={`pick-vol-${v.volunteer_id}`}
+                  type="button"
+                  onClick={() => selectItem('volunteer', v)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    selectedMarker?.kind === 'volunteer' && selectedMarker.data.volunteer_id === v.volunteer_id
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-blue-50 text-blue-800 border-blue-200'
+                  }`}
+                >
+                  {v.volunteer_code}
+                </button>
+              ))}
+            </div>
+          )}
           {!selectedMarker ? (
             <p className="text-[#5B6475]">Click any camp, SOS, or volunteer marker on the map to inspect its simulation ID, proposed coordinates, skills, and status.</p>
           ) : selectedMarker.kind === 'camp' ? (
@@ -328,11 +461,28 @@ export function SimulationMapPanel({ role = 'admin' }) {
           )}
 
           {vol010 && (
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+            <div className={`p-3 rounded-xl border space-y-1.5 ${
+              activeDirectory === 'vol010' ? 'bg-amber-50 border-amber-300 ring-1 ring-amber-300' : 'bg-slate-50 border-slate-200'
+            }`}>
               <p className="font-bold text-[#172033] flex items-center gap-1.5">
                 <ShieldAlert className="w-4 h-4 text-amber-600" /> VOL-010 Audit Finding
               </p>
               <p className="text-[11px] text-[#5B6475]">{vol010.report}</p>
+              {!vol010.exists && sosList.find((s) => s.simulation_code === 'SOS-002') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sos002 = sosList.find((s) => s.simulation_code === 'SOS-002');
+                    if (sos002) {
+                      selectItem('sos', sos002);
+                      void handleFindNearby(sos002.id);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 text-white font-semibold text-[11px] hover:bg-amber-700 cursor-pointer"
+                >
+                  <Navigation className="w-3 h-3" /> Check Recommended Alternative for SOS-002
+                </button>
+              )}
             </div>
           )}
         </div>

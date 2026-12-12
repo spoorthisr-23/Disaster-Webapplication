@@ -51,7 +51,10 @@ export function App() {
   });
 
   const [orgActiveSection, setOrgActiveSection] = useState('overview');
-  const [adminSection, setAdminSection] = useState('overview');
+  const [adminSection, setAdminSection] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('demo') === 'bengaluru' ? 'simulation' : 'overview';
+  });
   const [campSection, setCampSection] = useState('overview');
   const [campUnreadCount, setCampUnreadCount] = useState(0);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -183,6 +186,7 @@ export function App() {
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           adminSection={adminSection}
           campSection={campSection}
+          orgActiveSection={orgActiveSection}
         />
 
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -226,6 +230,19 @@ export function App() {
             <p className="mt-0.5 text-[11px]">
               Connected to Live MySQL Database (<code>disaster_relief_db</code>) &amp; Edge API Backend
             </p>
+            {activeTab === 'admin' && user?.role === 'admin' && (
+              <div className="mt-2">
+                <button
+                  type="button"
+                  onClick={() => setAdminSection(adminSection === 'simulation' ? 'overview' : 'simulation')}
+                  className="text-[11px] font-medium text-[#5B6475] hover:text-blue-700 underline cursor-pointer"
+                >
+                  {adminSection === 'simulation'
+                    ? 'Exit Dev Demo & Return to Dashboard Overview'
+                    : 'Dev / Demo Utility: Open Bengaluru Simulation'}
+                </button>
+              </div>
+            )}
           </div>
         </footer>
       </div>

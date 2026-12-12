@@ -44,13 +44,13 @@ export function AdminOverviewSection({ onSelectSection }) {
 
   const cards = [
     { label: 'Registered Organizations', value: m.total_organizations ?? 0, sub: `${m.active_organizations ?? 0} active`, icon: Building2, color: 'text-blue-600 bg-blue-50', nav: 'organizations' },
-    { label: 'Registered Volunteers', value: m.total_volunteers ?? 0, sub: `${m.available_volunteers ?? 0} available`, icon: HeartHandshake, color: 'text-emerald-600 bg-emerald-50', nav: 'rescue' },
+    { label: 'Registered Volunteers', value: m.total_volunteers ?? 0, sub: `${m.available_volunteers ?? 0} available`, icon: HeartHandshake, color: 'text-emerald-600 bg-emerald-50', nav: 'volunteers' },
     { label: 'Relief Camps & Shelters', value: m.total_camps ?? 0, sub: `${m.open_camps ?? 0} open`, icon: Home, color: 'text-indigo-600 bg-indigo-50', nav: 'camps' },
-    { label: 'Total Incoming SOS', value: m.total_sos_requests ?? 0, sub: 'All rescue & SOS requests', icon: AlertOctagon, color: 'text-rose-600 bg-rose-50', nav: 'sos' },
-    { label: 'Pending SOS Requests', value: m.pending_sos_requests ?? 0, sub: 'Awaiting dispatch', icon: Clock, color: 'text-amber-600 bg-amber-50', nav: 'sos' },
-    { label: 'Active Rescue Ops', value: m.active_rescue_operations ?? 0, sub: 'Assigned & in progress', icon: Activity, color: 'text-teal-600 bg-teal-50', nav: 'rescue' },
-    { label: 'Active Disaster Events', value: m.active_disaster_events ?? 0, sub: `${m.total_disaster_events ?? 0} total events`, icon: ShieldAlert, color: 'text-orange-600 bg-orange-50', nav: 'disasters' },
-    { label: 'Resource Availability', value: (m.total_resource_units ?? 0).toLocaleString(), sub: `${m.low_stock_resources ?? 0} low-stock alerts`, icon: Package, color: 'text-purple-600 bg-purple-50', nav: 'resources' },
+    { label: 'Total Incoming SOS', value: m.total_sos_requests ?? 0, sub: 'All rescue & SOS requests', icon: AlertOctagon, color: 'text-rose-600 bg-rose-50', nav: 'monitoring' },
+    { label: 'Pending SOS Requests', value: m.pending_sos_requests ?? 0, sub: 'Managed by organizations', icon: Clock, color: 'text-amber-600 bg-amber-50', nav: 'monitoring' },
+    { label: 'Active Rescue Ops', value: m.active_rescue_operations ?? 0, sub: 'Assigned & in progress', icon: Activity, color: 'text-teal-600 bg-teal-50', nav: 'monitoring' },
+    { label: 'Active Disaster Events', value: m.active_disaster_events ?? 0, sub: `${m.total_disaster_events ?? 0} total events`, icon: ShieldAlert, color: 'text-orange-600 bg-orange-50', nav: 'monitoring' },
+    { label: 'Platform Users & Stock', value: m.total_users ?? (m.total_resource_units ?? 0), sub: `${(m.total_resource_units ?? 0).toLocaleString()} relief units platform-wide`, icon: Package, color: 'text-purple-600 bg-purple-50', nav: 'users' },
   ];
 
   return (

@@ -238,7 +238,26 @@ export function AdminOrganizationsSection() {
                         <Eye className="w-3.5 h-3.5" />
                         Details
                       </button>
-                      {org.status !== 'active' ? (
+                      {org.status === 'pending_verification' ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(org, 'active')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 font-semibold cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Approve &amp; Verify
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(org, 'suspended')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 font-semibold cursor-pointer"
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                            Suspend
+                          </button>
+                        </>
+                      ) : org.status !== 'active' ? (
                         <button
                           type="button"
                           onClick={() => handleToggleStatus(org, 'active')}
@@ -254,7 +273,7 @@ export function AdminOrganizationsSection() {
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 font-semibold cursor-pointer"
                         >
                           <Ban className="w-3.5 h-3.5" />
-                          Deactivate
+                          Suspend
                         </button>
                       )}
                     </td>

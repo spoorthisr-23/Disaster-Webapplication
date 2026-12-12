@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Admin\StoreAdminCampRequest;
 use App\Http\Requests\Admin\StoreOrganizationRequest;
 use App\Http\Requests\Admin\StoreUserRequest;
+use App\Http\Requests\Admin\UpdateAdminCampRequest;
 use App\Http\Requests\Management\NearbyVolunteersRequest;
 use App\Models\AdminActivityLog;
 use App\Models\DisasterEvent;
@@ -123,6 +125,7 @@ class AdminController extends Controller
                 'total_resource_units' => $totalResourceUnits,
                 'low_stock_resources' => $lowStockCount,
                 'total_distributions' => Distribution::count(),
+                'total_users' => User::count(),
             ],
             'charts' => [
                 'sos_by_status' => $sosByStatus,
@@ -972,38 +975,179 @@ class AdminController extends Controller
             ->groupBy('shelter_id');
 
         $camps = $query->get()->map(function ($s) use ($campAdminsByShelter) {
-            $cap = max(1, (int) $s->capacity);
-            $occ = (int) $s->current_occupancy;
-            $admins = $campAdminsByShelter->get($s->shelter_id, collect());
-
-            return [
-                'shelter_id' => $s->shelter_id,
-                'shelter_name' => $s->shelter_name,
-                'camp_type' => $s->camp_type ?? 'shelter',
-                'area' => $s->area,
-                'address' => $s->address,
-                'capacity' => (int) $s->capacity,
-                'current_occupancy' => $occ,
-                'available_capacity' => max(0, (int) $s->capacity - $occ),
-                'occupancy_percent' => min(100, (int) round(($occ / $cap) * 100)),
-                'status' => $s->status,
-                'has_food' => (bool) ($s->has_food ?? true),
-                'has_water' => (bool) ($s->has_water ?? true),
-                'has_medical' => (bool) ($s->has_medical ?? false),
-                'contact_person' => $s->contact_person,
-                'contact_phone' => $s->contact_phone,
-                'organization_id' => $s->organization_id,
-                'organization_name' => $s->organization?->name,
-                'camp_admins' => $admins->map(fn ($u) => [
-                    'id' => $u->id,
-                    'name' => $u->name,
-                    'email' => $u->email,
-                ])->values(),
-            ];
+            return $this->formatAdminCampPayload($s, $campAdminsByShelter->get($s->shelter_id, collect()));
         });
 
         return response()->json([
             'camps' => $camps,
+            'organizations' => Organization::orderBy('name')->get(['id', 'name']),
+        ]);
+    }
+
+    /**
+     * Register a new relief camp at the platform governance level.
+     */
+    public function storeCamp(StoreAdminCampRequest $request): JsonResponse
+    {
+        $validated = $request->validated();
+        $capacity = (int) $validated['capacity'];
+        $occupancy = (int) ($validated['current_occupancy'] ?? 0);
+        $status = $validated['status'] ?? ($occupancy >= $capacity ? 'FULL' : 'OPEN');
+
+        $camp = Shelter::create([
+            'shelter_name' => trim((string) $validated['shelter_name']),
+            'camp_type' => $validated['camp_type'] ?? 'relief_camp',
+            'area' => trim((string) $validated['area']),
+            'address' => isset($validated['address']) ? trim((string) $validated['address']) : null,
+            'latitude' => $validated['latitude'] ?? null,
+            'longitude' => $validated['longitude'] ?? null,
+            'capacity' => $capacity,
+            'current_occupancy' => $occupancy,
+            'status' => $status,
+            'has_food' => (bool) ($validated['has_food'] ?? true),
+            'has_water' => (bool) ($validated['has_water'] ?? true),
+            'has_medical' => (bool) ($validated['has_medical'] ?? false),
+            'contact_person' => isset($validated['contact_person']) ? trim((string) $validated['contact_person']) : null,
+            'contact_phone' => isset($validated['contact_phone']) ? trim((string) $validated['contact_phone']) : null,
+            'organization_id' => $validated['organization_id'] ?? null,
+        ]);
+
+        $fresh = $camp->fresh('organization');
+        $this->logAdminAction(
+            $request,
+            'camp_created',
+            'shelter',
+            $fresh->shelter_id,
+            "Registered relief camp '{$fresh->shelter_name}' ({$fresh->area}).",
+            ['organization_id' => $fresh->organization_id]
+        );
+
+        return response()->json([
+            'message' => "Relief camp '{$fresh->shelter_name}' registered successfully.",
+            'camp' => $this->formatAdminCampPayload($fresh, collect()),
+        ], 201);
+    }
+
+    /**
+     * Update a relief camp's GPS coordinates, district, address, capacity, operational status, or organization.
+     */
+    public function updateCamp(UpdateAdminCampRequest $request, int $id): JsonResponse
+    {
+        $shelter = Shelter::with('organization')->where('shelter_id', $id)->first();
+        if (! $shelter) {
+            return response()->json(['message' => 'Relief camp not found.'], 404);
+        }
+
+        $validated = $request->validated();
+        $effectiveCapacity = (int) ($validated['capacity'] ?? $shelter->capacity);
+        $effectiveOccupancy = (int) ($validated['current_occupancy'] ?? $shelter->current_occupancy);
+
+        if ($effectiveOccupancy > $effectiveCapacity) {
+            return response()->json([
+                'message' => "Current occupancy ({$effectiveOccupancy}) cannot exceed capacity ({$effectiveCapacity}).",
+                'errors' => ['current_occupancy' => ["Occupancy cannot exceed capacity ({$effectiveCapacity})."]],
+            ], 422);
+        }
+
+        $nextLat = array_key_exists('latitude', $validated) ? $validated['latitude'] : $shelter->latitude;
+        $nextLng = array_key_exists('longitude', $validated) ? $validated['longitude'] : $shelter->longitude;
+        if (($nextLat === null) !== ($nextLng === null)) {
+            return response()->json([
+                'message' => 'Both latitude and longitude must be provided together.',
+                'errors' => ['latitude' => ['Both latitude and longitude are required when setting GPS coordinates.']],
+            ], 422);
+        }
+
+        $nextStatus = $validated['status'] ?? $shelter->status;
+        if (! isset($validated['status']) && $shelter->status !== 'CLOSED') {
+            $nextStatus = $effectiveOccupancy >= $effectiveCapacity ? 'FULL' : 'OPEN';
+        }
+
+        $updates = $validated;
+        $updates['status'] = $nextStatus;
+        $orgChanged = array_key_exists('organization_id', $validated);
+        $newOrgId = $orgChanged && $validated['organization_id'] !== null
+            ? (int) $validated['organization_id']
+            : ($orgChanged ? null : ($shelter->organization_id !== null ? (int) $shelter->organization_id : null));
+
+        DB::transaction(function () use ($shelter, $updates, $orgChanged, $newOrgId) {
+            $shelter->update($updates);
+            if ($orgChanged) {
+                $this->syncCampOrganizationOwnership($shelter, $newOrgId);
+            }
+        });
+
+        $fresh = $shelter->fresh('organization');
+        $admins = User::whereIn('role', ['camp_head', 'camp_admin'])
+            ->where('shelter_id', $fresh->shelter_id)
+            ->get();
+
+        $this->logAdminAction(
+            $request,
+            'camp_updated',
+            'shelter',
+            $fresh->shelter_id,
+            "Updated relief camp '{$fresh->shelter_name}' ({$fresh->area}, status: {$fresh->status}).",
+            ['organization_id' => $fresh->organization_id, 'status' => $fresh->status]
+        );
+
+        return response()->json([
+            'message' => "Relief camp '{$fresh->shelter_name}' updated successfully.",
+            'camp' => $this->formatAdminCampPayload($fresh, $admins),
+        ]);
+    }
+
+    /**
+     * Platform-wide volunteer registration & account status monitoring across organizations.
+     */
+    public function volunteers(Request $request): JsonResponse
+    {
+        $query = Volunteer::with([
+            'user:id,email,is_active',
+            'organization:id,name',
+            'shelter:shelter_id,shelter_name,area',
+            'preferredShelter:shelter_id,shelter_name,area',
+        ])->orderByDesc('volunteer_id');
+
+        if ($request->filled('organization_id')) {
+            $query->where('organization_id', (int) $request->query('organization_id'));
+        }
+
+        if ($request->filled('search')) {
+            $s = '%' . trim((string) $request->query('search')) . '%';
+            $query->where(function ($q) use ($s) {
+                $q->where('name', 'like', $s)
+                    ->orWhere('volunteer_code', 'like', $s)
+                    ->orWhere('skills', 'like', $s)
+                    ->orWhere('assigned_area', 'like', $s);
+            });
+        }
+
+        $volunteers = $query->get()->map(function (Volunteer $v) {
+            return [
+                'volunteer_id' => (int) $v->volunteer_id,
+                'volunteer_code' => $v->volunteer_code ?? ('VOL-' . $v->volunteer_id),
+                'user_id' => $v->user_id !== null ? (int) $v->user_id : null,
+                'name' => $v->name,
+                'email' => $v->user?->email,
+                'user_is_active' => $v->user ? $v->user->is_active !== false : true,
+                'phone' => $v->phone,
+                'skills' => $v->skills,
+                'assigned_area' => $v->assigned_area,
+                'organization_id' => $v->organization_id !== null ? (int) $v->organization_id : null,
+                'organization_name' => $v->organization?->name,
+                'shelter_id' => $v->shelter_id !== null ? (int) $v->shelter_id : null,
+                'shelter_name' => $v->shelter?->shelter_name,
+                'preferred_shelter_name' => $v->preferredShelter?->shelter_name,
+                'is_available' => (bool) $v->is_available,
+                'assignment_status' => $v->assignment_status,
+                'location_shared_at' => $v->location_shared_at?->toIso8601String(),
+                'created_at' => $v->created_at ? Carbon::parse((string) $v->created_at)->toIso8601String() : null,
+            ];
+        })->values();
+
+        return response()->json([
+            'volunteers' => $volunteers,
             'organizations' => Organization::orderBy('name')->get(['id', 'name']),
         ]);
     }
@@ -1027,16 +1171,7 @@ class AdminController extends Controller
 
         DB::transaction(function () use ($shelter, $newOrgId) {
             $shelter->update(['organization_id' => $newOrgId]);
-
-            if ($newOrgId !== null) {
-                EmergencyRequest::where('shelter_id', $shelter->shelter_id)
-                    ->whereNull('organization_id')
-                    ->update(['organization_id' => $newOrgId]);
-
-                User::whereIn('role', ['camp_head', 'camp_admin'])
-                    ->where('shelter_id', $shelter->shelter_id)
-                    ->update(['organization_id' => $newOrgId]);
-            }
+            $this->syncCampOrganizationOwnership($shelter, $newOrgId);
         });
 
         $fresh = $shelter->fresh('organization');
@@ -1060,6 +1195,52 @@ class AdminController extends Controller
                 'organization_name' => $fresh->organization?->name,
             ],
         ]);
+    }
+
+    private function syncCampOrganizationOwnership(Shelter $shelter, ?int $newOrgId): void
+    {
+        if ($newOrgId !== null) {
+            EmergencyRequest::where('shelter_id', $shelter->shelter_id)
+                ->whereNull('organization_id')
+                ->update(['organization_id' => $newOrgId]);
+
+            User::whereIn('role', ['camp_head', 'camp_admin'])
+                ->where('shelter_id', $shelter->shelter_id)
+                ->update(['organization_id' => $newOrgId]);
+        }
+    }
+
+    private function formatAdminCampPayload(Shelter $s, $admins): array
+    {
+        $cap = max(1, (int) $s->capacity);
+        $occ = (int) $s->current_occupancy;
+
+        return [
+            'shelter_id' => $s->shelter_id,
+            'shelter_name' => $s->shelter_name,
+            'camp_type' => $s->camp_type ?? 'shelter',
+            'area' => $s->area,
+            'address' => $s->address,
+            'latitude' => $s->latitude !== null ? (float) $s->latitude : null,
+            'longitude' => $s->longitude !== null ? (float) $s->longitude : null,
+            'capacity' => (int) $s->capacity,
+            'current_occupancy' => $occ,
+            'available_capacity' => max(0, (int) $s->capacity - $occ),
+            'occupancy_percent' => min(100, (int) round(($occ / $cap) * 100)),
+            'status' => $s->status,
+            'has_food' => (bool) ($s->has_food ?? true),
+            'has_water' => (bool) ($s->has_water ?? true),
+            'has_medical' => (bool) ($s->has_medical ?? false),
+            'contact_person' => $s->contact_person,
+            'contact_phone' => $s->contact_phone,
+            'organization_id' => $s->organization_id,
+            'organization_name' => $s->organization?->name,
+            'camp_admins' => collect($admins)->map(fn ($u) => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'email' => $u->email,
+            ])->values()->all(),
+        ];
     }
 
     /**

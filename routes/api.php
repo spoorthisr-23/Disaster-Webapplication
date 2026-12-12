@@ -61,6 +61,15 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/sos-requests/{id}/assign-volunteer', [OrganizationController::class, 'assignVolunteerToSos'])
             ->middleware('limit.json:64');
         Route::get('/simulation/bengaluru', [OrganizationController::class, 'bengaluruSimulation']);
+
+        Route::post('/volunteers', [OrganizationController::class, 'storeVolunteer'])
+            ->middleware('limit.json:64');
+        Route::patch('/volunteers/{id}/camp', [OrganizationController::class, 'assignVolunteerCamp'])
+            ->middleware('limit.json:64');
+        Route::get('/reports', [OrganizationController::class, 'reports']);
+        Route::get('/profile', [OrganizationController::class, 'profile']);
+        Route::put('/profile', [OrganizationController::class, 'updateProfile'])
+            ->middleware('limit.json:64');
     });
 
     // Scoped queries for logged-in organization
@@ -272,7 +281,10 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'admin'])->group(function ()
     Route::post('/rescue-coordination/assign', [\App\Http\Controllers\AdminController::class, 'assignRescueVolunteer']);
 
     Route::get('/camps', [\App\Http\Controllers\AdminController::class, 'camps']);
+    Route::post('/camps', [\App\Http\Controllers\AdminController::class, 'storeCamp'])->middleware('limit.json:64');
+    Route::put('/camps/{id}', [\App\Http\Controllers\AdminController::class, 'updateCamp'])->middleware('limit.json:64');
     Route::patch('/camps/{id}/organization', [\App\Http\Controllers\AdminController::class, 'assignCampOrganization']);
+    Route::get('/volunteers', [\App\Http\Controllers\AdminController::class, 'volunteers']);
     Route::get('/resources', [\App\Http\Controllers\AdminController::class, 'resources']);
     Route::get('/reports', [\App\Http\Controllers\AdminController::class, 'reports']);
     Route::get('/activity-logs', [\App\Http\Controllers\AdminController::class, 'activityLogs']);

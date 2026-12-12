@@ -16,21 +16,21 @@ export function TopHeader({
   onOpenMobileSidebar,
   adminSection = 'overview',
   campSection = 'overview',
+  orgActiveSection = 'overview',
 }) {
   const isAdmin = user?.role === 'admin';
   const isCampAdmin = user?.role === 'camp_head' || user?.role === 'camp_admin';
 
   const adminLabels = {
-    overview: 'Admin Dashboard Overview',
+    overview: 'Dashboard Overview',
     organizations: 'Organization Management',
+    camps: 'Relief Camp Management',
     users: 'User Management',
-    disasters: 'Disaster Management',
-    sos: 'SOS Management',
-    rescue: 'Rescue Coordination',
-    camps: 'Relief Camp Monitoring',
-    resources: 'Resource Monitoring',
+    volunteers: 'Volunteer Management',
+    monitoring: 'Platform Monitoring',
     reports: 'Reports & Analytics',
     logs: 'Activity Logs',
+    simulation: 'Bengaluru Simulation (Dev Demo)',
   };
 
   const campLabels = {
@@ -46,12 +46,24 @@ export function TopHeader({
     activities: 'Recent Activities',
   };
 
+  const orgLabels = {
+    overview: 'Dashboard Overview',
+    camps: 'Relief Camps',
+    camp_admins: 'Camp Admin Management',
+    volunteers: 'Volunteer Management',
+    sos_rescue: 'SOS & Rescue Coordination',
+    inventory: 'Resource & Inventory Management',
+    supply_requests: 'Supply Requests',
+    reports: 'Reports & Analytics',
+    profile: 'Profile & Settings',
+  };
+
   const tabLabels = {
     admin: adminLabels[adminSection] || 'Admin Dashboard',
     camp_admin: campLabels[campSection] || 'Camp Admin Dashboard',
     dashboard: 'Operations Dashboard',
     citizen: 'Citizen SOS & Tracking',
-    organization: 'Organization Command Hub',
+    organization: orgLabels[orgActiveSection] || 'Organization Command Hub',
     events: 'Disaster Events',
     requests: 'Emergency Requests',
     incidents: 'Incident Reports',
