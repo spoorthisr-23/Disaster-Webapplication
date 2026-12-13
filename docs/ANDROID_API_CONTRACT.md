@@ -248,6 +248,14 @@ Android P2P messages (Bluetooth / Wi-Fi Direct / Google Nearby Connections) are 
     "synced_at": null,
     "responder_assigned": true,
     "assigned_volunteer_code": "VOL-2026-0001",
+    "assigned_volunteer_codes": ["VOL-2026-0001"],
+    "assigned_volunteers": [
+      {
+        "volunteer_code": "VOL-2026-0001",
+        "assistance_category": "medical",
+        "status": "accepted"
+      }
+    ],
     "status_history": [
       {
         "from_status": null,
@@ -293,7 +301,7 @@ Android P2P messages (Bluetooth / Wi-Fi Direct / Google Nearby Connections) are 
 ```
 **Submit Response (`201 Created`, or `200 OK` on `client_message_id` retry):** Returns `tracking_code` (e.g. `DMS-SOS-2026-634872`), `status: "pending"`, `associated_camp` (`shelter_id`, `shelter_name`, `area`, `status`, `distance_km`), and `nearby_shelters`.
 
-**Track Request (`GET /api/v1/sos-requests/{trackingCode}` — `200 OK`):** Returns `tracking_code`, `emergency_type`, `priority`, `people_affected`, `required_resources`, `status`, `location_name`, `latitude`, `longitude`, `associated_camp`, `cancelled_at`, `cancellation_reason`, `responder_assigned`, `assigned_volunteer_code`, and `status_history` (without `requester_name` / `requester_phone`). *(When the assigned Camp Admin updates the SOS status from the Web Portal via Phase 3, the updated `status` and new `status_history` entry appear here immediately.)*
+**Track Request (`GET /api/v1/sos-requests/{trackingCode}` — `200 OK`):** Returns `tracking_code`, `emergency_type`, `priority`, `people_affected`, `required_resources`, `status`, `location_name`, nullable `latitude` (`double?`), nullable `longitude` (`double?`), `associated_camp`, `cancelled_at`, `cancellation_reason`, `responder_assigned`, `assigned_volunteer_code`, `assigned_volunteer_codes[]`, `assigned_volunteers[]` (`volunteer_code`, `assistance_category`, `status`), and `status_history` (without `requester_name` / `requester_phone`). *(When the assigned Camp Admin updates the SOS status from the Web Portal via Phase 3, the updated `status` and new `status_history` entry appear here immediately.)*
 
 **Cancel Request (`POST /api/v1/sos-requests/{trackingCode}/cancel` — `200 OK`):**
 ```json
@@ -432,6 +440,7 @@ Android P2P messages (Bluetooth / Wi-Fi Direct / Google Nearby Connections) are 
       "id": 3,
       "volunteer_id": 7,
       "assignment_type": "emergency_request",
+      "assistance_category": "medical",
       "status": "assigned",
       "notes": "Immediate dispatch required",
       "rejection_reason": null,
@@ -445,7 +454,8 @@ Android P2P messages (Bluetooth / Wi-Fi Direct / Google Nearby Connections) are 
         "description": "Need urgent medical evacuation.",
         "status": "assigned",
         "latitude": 12.9715987,
-        "longitude": 77.5945627
+        "longitude": 77.5945627,
+        "navigation_url": "https://www.google.com/maps/dir/?api=1&destination=12.9715987,77.5945627"
       },
       "shelter": null
     }
@@ -503,12 +513,15 @@ Ranks eligible volunteers from lowest to highest `Total Estimated Delivery Time 
 - `road_travel_time_minutes` (`double?`), `road_travel_time_seconds` (`int?`)
 - `resource_collection_time_minutes` (`double?`), `resource_collection_time_seconds` (`int?`)
 - `total_estimated_delivery_time_minutes` (`double?`), `total_estimated_delivery_time_seconds` (`int?`)
+- `total_estimated_response_minutes` (`double?` — sequential `Volunteer -> Collection Camp + Handling + Collection Camp -> SOS` estimate without duplicate travel legs)
 - `delivery_estimate_status` (`"estimate_available" | "estimate_unavailable"`), `recommendation_rank` (`int?`)
+- `criteria.live_traffic_supported` is `false` (OSRM computes static OpenStreetMap road travel estimates), and `criteria.delivery_time_formula` / `criteria.sequential_response_formula` document the exact equations used.
 - Volunteers with missing/unavailable road or collection estimates report `delivery_estimate_status: "estimate_unavailable"` (`total_estimated_delivery_time_* = null`) and sort strictly after volunteers with complete delivery estimates.
 
 ### 4.13 Unified Volunteer Dashboard & Duty Assignment DTO (Phases 8–9)
-- `GET /api/volunteer/dashboard` (`data.assignments[]`) and `GET /api/volunteer/assignments` (`data[]`) share the exact same assignment serializer (`VolunteerDispatchService::formatAssignment()`), guaranteeing `emergency_request.tracking_code`, `latitude`, `longitude`, `location_name`, `navigation_url`, and `required_resources` are present in both responses.
-- Transitioning an assignment to `completed` or `cancelled` via `PATCH /api/assignments/{id}/status` resets `volunteer.is_available = true`, `assignment_status = "available"`, and `current_activity = null`, while syncing linked SOS status (`resolved` or `pending`) in `GET /api/v1/sos-requests/{trackingCode}`.
+- `GET /api/volunteer/dashboard` (`data.assignments[]`) and `GET /api/volunteer/assignments` (`data[]`) share the exact same assignment serializer (`VolunteerDispatchService::formatAssignment()`), guaranteeing `emergency_request.tracking_code`, nullable `latitude` (`double?`), nullable `longitude` (`double?`), `location_name`, nullable `navigation_url` (`String?` — `null` when SOS lacks coordinates), `assistance_category`, and `required_resources` are present in both responses. Android DTOs must treat SOS `latitude`, `longitude`, and `navigation_url` as nullable across notifications, assignments, and tracking responses.
+- `GET /api/v1/emergency-alerts` and `GET /api/v1/emergency-alerts/{id}` authorize all active co-assigned team volunteers in `volunteer_assignments` (alongside `assigned_volunteer_id`), returning `assigned_volunteers[]` and `navigation_url`.
+- Dispatching an SOS assignment atomically reserves matching camp inventory (`reserved_quantity`), rejecting or cancelling releases the reservation, and transitioning an assignment to `completed` commits the stock deduction (without duplicate deductions) while resetting `volunteer.is_available = true`, `assignment_status = "available"`, and syncing linked SOS status (`resolved` only once all active assignments & required categories complete) in `GET /api/v1/sos-requests/{trackingCode}`.
 
 ---
 
@@ -530,7 +543,7 @@ All Android API errors use `{ "success": false, "message": "...", "data": null, 
 
 ## 6. Retrofit Service Differences vs. Existing React Web `/api/*`
 
-1. **Preserve React Web Routes:** Existing web portal routes (`/api/disaster-events`, `/api/shelters`, `/api/emergency-requests`, `/api/login`) remain untouched returning raw arrays/objects. Android consumes the routes listed in Section 2 returning the `{ success, message, data, errors }` envelope.
+1. **Preserve React Web & Legacy Citizen Routes:** Public Citizen Portal SOS intake (`POST /api/emergency-requests`) and tracking (`GET /api/emergency-requests/track/{code}`) plus `/api/login` remain accessible as expected, while legacy admin CRUD endpoints (`/api/volunteers*`, `/api/shelters*`, `/api/resources*`, `/api/organizations*`, `/api/disaster-events*`, `GET/PUT /api/emergency-requests*`) are protected with `auth:sanctum` + `admin`. Android consumes the `/api/v1/*`, `/api/volunteer/*`, `/api/assignments/*`, `/api/emergency-alerts*`, and `/api/offline-alerts/sync` routes returning the `{ success, message, data, errors }` envelope.
 2. **Unified `emergency_requests` Field Mapping:** Android SOS payloads use `tracking_code` (stored in `request_number`), `alert_type` (`"SOS"` stored in `request_type`), and `message` (stored in `description`).
 3. **Volunteer ID Login:** Retrofit Login DTO should send `identifier` (accepting email, `VOL-YYYY-NNNN`, or integer `volunteer_id`) + `password` to `POST /api/volunteer/login`.
 4. **Forgot Password:** Retrofit Forgot Password flow uses the 2-step OTP REST endpoints (`/api/volunteer/forgot-password` + `/api/volunteer/reset-password`) rather than a web browser reset page.

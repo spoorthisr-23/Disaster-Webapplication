@@ -44,16 +44,21 @@ class DisasterEventsSheltersAndAssignmentsTest extends TestCase
         ]);
     }
 
-    private function registerVolunteer(string $email, string $name): array
+    private function registerVolunteer(string $email, string $name, ?int $organizationId = null): array
     {
-        $resp = $this->postJson('/api/volunteer/register', [
+        $payload = [
             'name' => $name,
             'email' => $email,
             'password' => 'VolPass#2026',
             'password_confirmation' => 'VolPass#2026',
             'phone' => '9888877777',
             'skills' => 'First Aid, Rescue',
-        ])->assertStatus(201);
+        ];
+        if ($organizationId !== null) {
+            $payload['organization_id'] = $organizationId;
+        }
+
+        $resp = $this->postJson('/api/volunteer/register', $payload)->assertStatus(201);
 
         return [
             'token' => $resp->json('data.token'),
@@ -144,8 +149,20 @@ class DisasterEventsSheltersAndAssignmentsTest extends TestCase
         $orgUser = $this->createOrgAdmin();
         $orgToken = $orgUser->createToken('org-admin')->plainTextToken;
 
-        $volA = $this->registerVolunteer('vola@example.org', 'Volunteer A');
-        $volB = $this->registerVolunteer('volb@example.org', 'Volunteer B');
+        $camp = Shelter::create([
+            'shelter_name' => 'Alpha Medical Camp',
+            'camp_type' => 'relief_camp',
+            'area' => 'East Sector',
+            'latitude' => 12.9716,
+            'longitude' => 77.5946,
+            'capacity' => 80,
+            'current_occupancy' => 10,
+            'status' => 'OPEN',
+            'organization_id' => $orgUser->organization_id,
+        ]);
+
+        $volA = $this->registerVolunteer('vola@example.org', 'Volunteer A', $orgUser->organization_id);
+        $volB = $this->registerVolunteer('volb@example.org', 'Volunteer B', $orgUser->organization_id);
 
         $sos1 = $this->postJson('/api/emergency-alerts', [
             'client_message_id' => 'sos-assign-001',
@@ -229,15 +246,6 @@ class DisasterEventsSheltersAndAssignmentsTest extends TestCase
         $this->assertCount(5, $track->json('data.status_history'));
 
         // Relief camp assignment & Volunteer B rejection flow
-        $camp = Shelter::create([
-            'shelter_name' => 'Alpha Medical Camp',
-            'camp_type' => 'relief_camp',
-            'area' => 'East Sector',
-            'capacity' => 80,
-            'current_occupancy' => 10,
-            'status' => 'OPEN',
-        ]);
-
         $this->asToken($orgToken)
             ->postJson('/api/assignments', [
                 'volunteer_id' => $volA['volunteer_id'],

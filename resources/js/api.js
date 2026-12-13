@@ -101,6 +101,8 @@ export const api = {
     request(`/organization/supply-requests/${id}/fulfill`, { method: 'POST' }),
   getOrganizationCamps: () => request('/organization/camps'),
   getOrganizationSosRequests: () => request('/organization/sos-requests'),
+  updateOrganizationSosStatus: (sosId, data) =>
+    request(`/organization/sos-requests/${sosId}/status`, { method: 'PATCH', body: JSON.stringify(data) }),
   getOrganizationNearbyVolunteers: (sosId, params = '') =>
     request(`/organization/sos-requests/${sosId}/nearby-volunteers${params}`),
   assignOrganizationSosVolunteer: (sosId, data) =>

@@ -14,6 +14,7 @@ use App\Models\Volunteer;
 use App\Models\VolunteerActivityReport;
 use App\Models\VolunteerAssignment;
 use App\Services\EmergencyAlertService;
+use App\Services\InventoryReservationService;
 use App\Services\VolunteerDispatchService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -29,6 +30,7 @@ class VolunteerAssignmentController extends Controller
     public function __construct(
         private readonly EmergencyAlertService $alertService,
         private readonly VolunteerDispatchService $dispatchService,
+        private readonly InventoryReservationService $reservationService,
     ) {
     }
 
@@ -47,8 +49,8 @@ class VolunteerAssignmentController extends Controller
             if (!$user->organization_id) {
                 return $this->errorResponse('No active organization linked to this account.', 403);
             }
-            if ($volunteer->organization_id !== null && (int) $volunteer->organization_id !== (int) $user->organization_id) {
-                return $this->errorResponse('You cannot assign a volunteer belonging to another organization.', 403);
+            if ($volunteer->organization_id === null || (int) $volunteer->organization_id !== (int) $user->organization_id) {
+                return $this->errorResponse('You cannot assign a volunteer outside your organization.', 403);
             }
         }
 
@@ -58,7 +60,7 @@ class VolunteerAssignmentController extends Controller
 
             if ($user->isOrganization()) {
                 $alertOrgId = $alert->organization_id ?? $alert->shelter?->organization_id;
-                if ($alertOrgId !== null && (int) $alertOrgId !== (int) $user->organization_id) {
+                if ($alertOrgId === null || (int) $alertOrgId !== (int) $user->organization_id) {
                     return $this->errorResponse('This emergency request does not belong to your organization.', 403);
                 }
             }
@@ -83,7 +85,7 @@ class VolunteerAssignmentController extends Controller
         $shelterId = (int) $validated['shelter_id'];
         $shelter = Shelter::findOrFail($shelterId);
 
-        if ($user->isOrganization() && $shelter->organization_id !== null && (int) $shelter->organization_id !== (int) $user->organization_id) {
+        if ($user->isOrganization() && ($shelter->organization_id === null || (int) $shelter->organization_id !== (int) $user->organization_id)) {
             return $this->errorResponse('This relief camp does not belong to your organization.', 403);
         }
 
@@ -110,11 +112,20 @@ class VolunteerAssignmentController extends Controller
             ]);
 
             $targetOrgId = $shelter->organization_id ?? $volunteer->organization_id;
-            $volunteer->update([
+            $hasActiveEmergency = VolunteerAssignment::where('volunteer_id', $volunteer->volunteer_id)
+                ->where('assignment_type', 'emergency_request')
+                ->whereIn('status', self::ACTIVE_STATUSES)
+                ->exists();
+
+            // Camp affiliation preserves emergency SOS availability unless already on an emergency duty.
+            $volunteerUpdates = [
                 'shelter_id' => $shelterId,
                 'organization_id' => $targetOrgId,
-                'assignment_status' => 'assigned',
-            ]);
+            ];
+            if (! $hasActiveEmergency && strtolower((string) ($volunteer->assignment_status ?? 'available')) === 'assigned') {
+                $volunteerUpdates['assignment_status'] = 'available';
+            }
+            $volunteer->update($volunteerUpdates);
 
             if ($volunteer->user) {
                 $volunteer->user->update([
@@ -228,10 +239,13 @@ class VolunteerAssignmentController extends Controller
                 'responded_at' => now(),
             ]);
 
-            $volunteer->update([
-                'is_available' => false,
-                'assignment_status' => 'busy',
-            ]);
+            // Relief camp acceptance must not mark the volunteer unavailable for SOS dispatches.
+            if ($assignment->assignment_type === 'emergency_request') {
+                $volunteer->update([
+                    'is_available' => false,
+                    'assignment_status' => 'busy',
+                ]);
+            }
 
             if ($assignment->emergency_request_id) {
                 $alert = EmergencyRequest::find($assignment->emergency_request_id);
@@ -293,11 +307,13 @@ class VolunteerAssignmentController extends Controller
                 'responded_at' => now(),
             ]);
 
-            $volunteer->update([
-                'is_available' => true,
-                'assignment_status' => 'available',
-                'current_activity' => null,
-            ]);
+            $this->reservationService->releaseForAssignment(
+                $assignment,
+                $request->user(),
+                "Volunteer rejected assignment ({$reason})"
+            );
+
+            $this->syncVolunteerAvailabilityAfterOutcome($volunteer);
 
             if ($assignment->emergency_request_id) {
                 $alert = EmergencyRequest::find($assignment->emergency_request_id);
@@ -373,12 +389,22 @@ class VolunteerAssignmentController extends Controller
             }
             $assignment->update($assignmentUpdates);
 
+            if ($target === 'completed') {
+                $this->reservationService->commitForAssignment(
+                    $assignment,
+                    $request->user(),
+                    $request->input('note') ?? 'SOS duty completed'
+                );
+            } elseif ($target === 'cancelled') {
+                $this->reservationService->releaseForAssignment(
+                    $assignment,
+                    $request->user(),
+                    $request->input('note') ?? 'Assignment cancelled'
+                );
+            }
+
             if (in_array($target, ['completed', 'cancelled'], true)) {
-                $volunteer->update([
-                    'is_available' => true,
-                    'assignment_status' => 'available',
-                    'current_activity' => null,
-                ]);
+                $this->syncVolunteerAvailabilityAfterOutcome($volunteer);
             }
 
             if ($assignment->emergency_request_id) {
@@ -550,6 +576,36 @@ class VolunteerAssignmentController extends Controller
         }
 
         return $volunteer;
+    }
+
+    private function syncVolunteerAvailabilityAfterOutcome(Volunteer $volunteer): void
+    {
+        $activeEmergency = VolunteerAssignment::with('emergencyRequest')
+            ->where('volunteer_id', $volunteer->volunteer_id)
+            ->where('assignment_type', 'emergency_request')
+            ->whereIn('status', self::ACTIVE_STATUSES)
+            ->orderByDesc('id')
+            ->first();
+
+        if ($activeEmergency) {
+            $mappedStatus = match ($activeEmergency->status) {
+                'in_progress' => 'in_progress',
+                'accepted' => 'busy',
+                default => 'assigned',
+            };
+            $volunteer->update([
+                'is_available' => false,
+                'assignment_status' => $mappedStatus,
+            ]);
+
+            return;
+        }
+
+        $volunteer->update([
+            'is_available' => true,
+            'assignment_status' => 'available',
+            'current_activity' => null,
+        ]);
     }
 
     private function formatAssignment(VolunteerAssignment $assignment): array

@@ -13,11 +13,18 @@ class CampInventory extends Model
         'shelter_id',
         'resource_id',
         'quantity',
+        'reserved_quantity',
     ];
 
     protected $casts = [
         'quantity' => 'integer',
+        'reserved_quantity' => 'integer',
     ];
+
+    public function availableQuantity(): int
+    {
+        return max(0, (int) $this->quantity - (int) ($this->reserved_quantity ?? 0));
+    }
 
     public function shelter(): BelongsTo
     {

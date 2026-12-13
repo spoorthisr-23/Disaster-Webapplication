@@ -298,13 +298,21 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
       if (noteText) {
         payload.notes = noteText;
       }
-      const cat = selectedCatBySos[sosId];
+      const targetSos = (sosData?.sos_requests || []).find((item) => item.id === sosId);
+      const cat = selectedCatBySos[sosId] !== undefined
+        ? selectedCatBySos[sosId]
+        : (targetSos?.assistance_fulfillment?.remaining_to_assign?.[0] || '');
       if (cat) {
         payload.assistance_category = cat;
       }
       const res = await api.campAdminAssignVolunteer(sosId, payload);
       setSuccess(res.message || 'Volunteer approved and notified.');
       setSelectedVolBySos((prev) => ({ ...prev, [sosId]: null }));
+      setSelectedCatBySos((prev) => {
+        const next = { ...prev };
+        delete next[sosId];
+        return next;
+      });
       setAssignmentNotesBySos((prev) => ({ ...prev, [sosId]: '' }));
       await fetchSosSilent();
       await handleFindNearbyVolunteers(sosId);
@@ -698,14 +706,16 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                 ) : (
                   <table className="w-full text-left">
                     <thead className="bg-slate-50 border-b border-[#D8DEE8] text-[10px] uppercase text-[#5B6475]">
-                      <tr><th className="px-3 py-2">Item</th><th className="px-3 py-2">Category</th><th className="px-3 py-2">Quantity</th><th className="px-3 py-2">Alert</th></tr>
+                      <tr><th className="px-3 py-2">Item</th><th className="px-3 py-2">Category</th><th className="px-3 py-2">Total Stock</th><th className="px-3 py-2">Reserved</th><th className="px-3 py-2">Available</th><th className="px-3 py-2">Alert</th></tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {resourcesData.inventories.map((inv) => (
                         <tr key={inv.id}>
                           <td className="px-3 py-2.5 font-bold text-[#172033]">{inv.item_name}</td>
                           <td className="px-3 py-2.5 capitalize">{inv.category}</td>
-                          <td className="px-3 py-2.5 font-bold">{inv.quantity} {inv.unit}</td>
+                          <td className="px-3 py-2.5 font-semibold">{inv.quantity} {inv.unit}</td>
+                          <td className="px-3 py-2.5 text-amber-700 font-semibold">{inv.reserved_quantity ?? 0} {inv.unit}</td>
+                          <td className="px-3 py-2.5 font-bold text-[#172033]">{inv.available_quantity ?? inv.quantity} {inv.unit}</td>
                           <td className="px-3 py-2.5"><StatusBadge status={inv.is_low_stock ? 'high' : 'available'} label={inv.is_low_stock ? 'Low Stock' : 'Sufficient'} /></td>
                         </tr>
                       ))}
@@ -1096,21 +1106,22 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                               <p className="text-[11px] text-rose-700 font-medium">{nearbyBySos[r.id].error}</p>
                             ) : (
                               <>
-                                {Array.isArray(r.required_resources) && r.required_resources.length > 1 && (
-                                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                                    <span className="font-semibold text-[#172033]">Assistance Category (Team Dispatch):</span>
-                                    <select
-                                      value={selectedCatBySos[r.id] ?? (r.assistance_fulfillment?.remaining_to_assign?.[0] || '')}
-                                      onChange={(e) => setSelectedCatBySos((prev) => ({ ...prev, [r.id]: e.target.value }))}
-                                      className="h-7 px-2 rounded-lg border border-[#D8DEE8] bg-white font-semibold"
-                                    >
-                                      <option value="">General SOS</option>
-                                      {r.required_resources.map((cat) => (
-                                        <option key={cat} value={cat}>{cat}</option>
-                                      ))}
-                                    </select>
-                                  </div>
-                                )}
+                                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                  <span className="font-semibold text-[#172033]">Assistance Category (Team Dispatch):</span>
+                                  <select
+                                    value={selectedCatBySos[r.id] ?? (r.assistance_fulfillment?.remaining_to_assign?.[0] || '')}
+                                    onChange={(e) => setSelectedCatBySos((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                                    className="h-7 px-2 rounded-lg border border-[#D8DEE8] bg-white font-semibold"
+                                  >
+                                    <option value="">General SOS</option>
+                                    {(Array.isArray(r.required_resources) && r.required_resources.length > 0
+                                      ? r.required_resources
+                                      : ['medical', 'water', 'food', 'rescue', 'shelter']
+                                    ).map((cat) => (
+                                      <option key={cat} value={cat}>{cat}</option>
+                                    ))}
+                                  </select>
+                                </div>
                                 <ResourceCollectionSummary collection={nearbyBySos[r.id]?.data?.resource_collection} />
 
                                 {nearbyBySos[r.id]?.data?.recommended_volunteer ? (
@@ -1136,7 +1147,7 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                                       </button>
                                       <button
                                         type="button"
-                                        disabled={Boolean(assigningSosVol[r.id]) || (Boolean(r.assigned_volunteer_id && ['assigned', 'accepted', 'in_progress'].includes(String(r.status).toLowerCase())) && !(r.assistance_fulfillment?.remaining_to_assign?.length > 0))}
+                                        disabled={Boolean(assigningSosVol[r.id]) || (Boolean(r.assigned_volunteer_id && ['assigned', 'accepted', 'in_progress'].includes(String(r.status).toLowerCase())) && !selectedCatBySos[r.id] && !(r.assistance_fulfillment?.remaining_to_assign?.length > 0))}
                                         onClick={() => handleApproveAndAssignVolunteer(r.id, nearbyBySos[r.id].data.recommended_volunteer.volunteer_id, assignmentNotesBySos[r.id])}
                                         className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                                       >
@@ -1163,6 +1174,7 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                                     {nearbyBySos[r.id].data.volunteers.map((v) => {
                                       const isSelected = selectedVolBySos[r.id] === v.volunteer_id;
                                       const hasActiveAssignment = Boolean(r.assigned_volunteer_id && ['assigned', 'accepted', 'in_progress'].includes(String(r.status).toLowerCase()))
+                                        && !selectedCatBySos[r.id]
                                         && !(r.assistance_fulfillment?.remaining_to_assign?.length > 0);
                                       return (
                                         <div

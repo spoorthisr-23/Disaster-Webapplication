@@ -71,13 +71,21 @@ class EmergencyAlertController extends Controller
     public function track(string $trackingCode): JsonResponse
     {
         $normalizedCode = strtoupper(trim($trackingCode));
-        $alert = EmergencyRequest::with(['statusHistories', 'assignedVolunteer', 'shelter'])
+        $alert = EmergencyRequest::with([
+            'statusHistories',
+            'assignedVolunteer',
+            'shelter',
+            'assignments.volunteer',
+        ])
             ->where('request_number', $normalizedCode)
             ->first();
 
         if (!$alert) {
             return $this->errorResponse('Emergency tracking code not found.', 404);
         }
+
+        $team = $this->formatTeamAssignments($alert, true);
+        $codes = array_values(array_unique(array_filter(array_column($team, 'volunteer_code'))));
 
         return $this->successResponse([
             'tracking_code' => $alert->request_number,
@@ -98,8 +106,10 @@ class EmergencyAlertController extends Controller
             'synced_at' => $alert->synced_at?->toIso8601String(),
             'cancelled_at' => $alert->cancelled_at?->toIso8601String(),
             'cancellation_reason' => $alert->cancellation_reason,
-            'responder_assigned' => $alert->assigned_volunteer_id !== null,
-            'assigned_volunteer_code' => $alert->assignedVolunteer?->volunteer_code,
+            'responder_assigned' => $alert->assigned_volunteer_id !== null || count($team) > 0,
+            'assigned_volunteer_code' => $alert->assignedVolunteer?->volunteer_code ?? ($codes[0] ?? null),
+            'assigned_volunteer_codes' => $codes,
+            'assigned_volunteers' => $team,
             'status_history' => $alert->statusHistories->map(fn ($h) => [
                 'from_status' => $h->from_status,
                 'to_status' => $h->to_status,
@@ -153,7 +163,7 @@ class EmergencyAlertController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $query = EmergencyRequest::with(['assignedVolunteer', 'disasterEvent', 'shelter'])
+        $query = EmergencyRequest::with(['assignedVolunteer', 'disasterEvent', 'shelter', 'assignments.volunteer'])
             ->orderByDesc('id');
 
         if ($user->isAdmin()) {
@@ -177,7 +187,11 @@ class EmergencyAlertController extends Controller
             if (!$volunteer) {
                 return $this->errorResponse('Volunteer profile not found.', 404);
             }
-            $query->where('assigned_volunteer_id', (int) $volunteer->volunteer_id);
+            $volId = (int) $volunteer->volunteer_id;
+            $query->where(function ($q) use ($volId) {
+                $q->where('assigned_volunteer_id', $volId)
+                    ->orWhereHas('activeEmergencyAssignments', fn ($aq) => $aq->where('volunteer_id', $volId));
+            });
         } else {
             return $this->errorResponse('Unauthorized role.', 403);
         }
@@ -202,7 +216,7 @@ class EmergencyAlertController extends Controller
      */
     public function show(Request $request, int $id): JsonResponse
     {
-        $alert = EmergencyRequest::with(['assignedVolunteer', 'statusHistories', 'disasterEvent', 'shelter'])->find($id);
+        $alert = EmergencyRequest::with(['assignedVolunteer', 'statusHistories', 'disasterEvent', 'shelter', 'assignments.volunteer'])->find($id);
         if (!$alert) {
             return $this->errorResponse('Emergency alert not found.', 404);
         }
@@ -279,9 +293,13 @@ class EmergencyAlertController extends Controller
 
         if ($user->isVolunteer()) {
             $volunteer = $user->resolveVolunteer();
+            if (! $volunteer) {
+                return false;
+            }
+            $volId = (int) $volunteer->volunteer_id;
 
-            return $volunteer !== null
-                && (int) $alert->assigned_volunteer_id === (int) $volunteer->volunteer_id;
+            return (int) $alert->assigned_volunteer_id === $volId
+                || $alert->activeEmergencyAssignments()->where('volunteer_id', $volId)->exists();
         }
 
         return false;
@@ -357,7 +375,8 @@ class EmergencyAlertController extends Controller
 
     private function formatAuthenticatedAlert(EmergencyRequest $alert, bool $includeHistory = false): array
     {
-        $alert->loadMissing('shelter');
+        $alert->loadMissing(['shelter', 'assignments.volunteer']);
+        $team = $this->formatTeamAssignments($alert, false);
 
         $data = [
             'id' => $alert->id,
@@ -374,11 +393,15 @@ class EmergencyAlertController extends Controller
             'hop_count' => (int) ($alert->hop_count ?? 0),
             'latitude' => $alert->latitude,
             'longitude' => $alert->longitude,
+            'navigation_url' => ($alert->latitude !== null && $alert->longitude !== null)
+                ? sprintf('https://www.google.com/maps/dir/?api=1&destination=%s,%s', (float) $alert->latitude, (float) $alert->longitude)
+                : null,
             'location_name' => $alert->location_name,
             'disaster_event_id' => $alert->disaster_event_id,
             'shelter_id' => $alert->shelter_id,
             'associated_camp' => $this->formatAssociatedCamp($alert),
             'assigned_volunteer_id' => $alert->assigned_volunteer_id,
+            'assigned_volunteers' => $team,
             'captured_at' => $alert->captured_at?->toIso8601String(),
             'received_at' => ($alert->received_at ?? $alert->created_at)?->toIso8601String(),
             'synced_at' => $alert->synced_at?->toIso8601String(),
@@ -396,6 +419,44 @@ class EmergencyAlertController extends Controller
         }
 
         return $data;
+    }
+
+    /**
+     * Format active and completed emergency-request team assignments consistently.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function formatTeamAssignments(EmergencyRequest $alert, bool $publicOnly): array
+    {
+        $alert->loadMissing('assignments.volunteer');
+
+        return $alert->assignments
+            ->where('assignment_type', 'emergency_request')
+            ->whereIn('status', ['assigned', 'accepted', 'in_progress', 'completed'])
+            ->sortBy('id')
+            ->map(function ($a) use ($publicOnly) {
+                $code = $a->volunteer?->volunteer_code ?? ('VOL-' . $a->volunteer_id);
+
+                if ($publicOnly) {
+                    return [
+                        'volunteer_code' => $code,
+                        'assistance_category' => $a->assistance_category,
+                        'status' => $a->status,
+                    ];
+                }
+
+                return [
+                    'assignment_id' => $a->id,
+                    'volunteer_id' => $a->volunteer_id,
+                    'volunteer_code' => $code,
+                    'name' => $a->volunteer?->name,
+                    'assistance_category' => $a->assistance_category,
+                    'status' => $a->status,
+                    'notes' => $a->notes,
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     private function formatAssociatedCamp(EmergencyRequest $alert): ?array

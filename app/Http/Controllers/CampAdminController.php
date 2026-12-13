@@ -77,7 +77,7 @@ class CampAdminController extends Controller
             ->count();
 
         $lowStockCount = CampInventory::where('shelter_id', $campId)
-            ->where('quantity', '<=', self::LOW_STOCK_THRESHOLD)
+            ->whereRaw('(quantity - COALESCE(reserved_quantity, 0)) <= ?', [self::LOW_STOCK_THRESHOLD])
             ->count();
 
         $pendingSosCount = EmergencyRequest::where('shelter_id', $campId)
@@ -399,12 +399,12 @@ class CampAdminController extends Controller
     /**
      * Assign a camp-level task strictly to a volunteer linked to this camp.
      */
-    public function storeTask(Request $request, int $volunteerId): JsonResponse
+    public function storeTask(Request $request, int $id): JsonResponse
     {
         $camp = $this->resolveAssignedCamp($request);
         $allowedVolunteerIds = $this->campVolunteerIds($camp->shelter_id);
 
-        if (!in_array($volunteerId, $allowedVolunteerIds, true)) {
+        if (!in_array($id, $allowedVolunteerIds, true)) {
             return response()->json([
                 'message' => 'Volunteer is not assigned to your relief camp.',
             ], 403);
@@ -419,7 +419,7 @@ class CampAdminController extends Controller
 
         $task = VolunteerTask::create([
             'shelter_id' => $camp->shelter_id,
-            'volunteer_id' => $volunteerId,
+            'volunteer_id' => $id,
             'assigned_by' => $request->user()->id,
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
@@ -428,7 +428,7 @@ class CampAdminController extends Controller
             'status' => 'PENDING',
         ]);
 
-        Volunteer::where('volunteer_id', $volunteerId)->update([
+        Volunteer::where('volunteer_id', $id)->update([
             'current_activity' => $validated['title'],
         ]);
 
@@ -460,6 +460,12 @@ class CampAdminController extends Controller
 
         if (!$volunteer instanceof Volunteer) {
             return response()->json(['message' => 'Invalid Volunteer ID or PIN.'], 422);
+        }
+
+        if (!$this->verificationService->isVolunteerAuthorizedForCamp($volunteer, $camp)) {
+            return response()->json([
+                'message' => 'Volunteer is not authorized or assigned to this relief camp.',
+            ], 403);
         }
 
         if ($volunteer->pin_locked_until && $volunteer->pin_locked_until->isFuture()) {
@@ -498,12 +504,6 @@ class CampAdminController extends Controller
             'pin_attempts' => 0,
             'pin_locked_until' => null,
         ]);
-
-        if (!$this->verificationService->isVolunteerAuthorizedForCamp($volunteer, $camp)) {
-            return response()->json([
-                'message' => 'Volunteer is not authorized or assigned to this relief camp.',
-            ], 403);
-        }
 
         $activeAttendance = VolunteerAttendance::where('volunteer_id', $volunteer->volunteer_id)
             ->whereIn('status', ['checked_in', 'on_duty'])
@@ -664,16 +664,24 @@ class CampAdminController extends Controller
             ->where('shelter_id', $campId)
             ->orderBy('quantity')
             ->get()
-            ->map(fn ($inv) => [
-                'id' => $inv->id,
-                'resource_id' => $inv->resource_id,
-                'item_name' => $inv->resource?->item_name ?? ("Resource #{$inv->resource_id}"),
-                'category' => $inv->resource?->category ?? 'supplies',
-                'unit' => $inv->resource?->unit ?? 'units',
-                'quantity' => (int) $inv->quantity,
-                'is_low_stock' => (int) $inv->quantity <= self::LOW_STOCK_THRESHOLD,
-                'updated_at' => $inv->updated_at?->toIso8601String(),
-            ]);
+            ->map(function ($inv) {
+                $availableQty = $inv instanceof CampInventory
+                    ? $inv->availableQuantity()
+                    : max(0, (int) $inv->quantity - (int) ($inv->reserved_quantity ?? 0));
+
+                return [
+                    'id' => $inv->id,
+                    'resource_id' => $inv->resource_id,
+                    'item_name' => $inv->resource?->item_name ?? ("Resource #{$inv->resource_id}"),
+                    'category' => $inv->resource?->category ?? 'supplies',
+                    'unit' => $inv->resource?->unit ?? 'units',
+                    'quantity' => (int) $inv->quantity,
+                    'reserved_quantity' => (int) ($inv->reserved_quantity ?? 0),
+                    'available_quantity' => $availableQty,
+                    'is_low_stock' => $availableQty <= self::LOW_STOCK_THRESHOLD,
+                    'updated_at' => $inv->updated_at?->toIso8601String(),
+                ];
+            });
 
         $movements = CampInventoryMovement::with(['resource', 'user'])
             ->where('shelter_id', $campId)

@@ -1906,6 +1906,16 @@
                         }
                     },
                     {
+                        "name": "expand_radius",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "boolean",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
                         "name": "freshness_minutes",
                         "in": "query",
                         "schema": {
@@ -2078,7 +2088,22 @@
                                         "criteria": {
                                             "type": "object",
                                             "properties": {
-                                                "radius_km": {},
+                                                "radius_km": {
+                                                    "type": "string"
+                                                },
+                                                "search_radius_km": {
+                                                    "type": "string"
+                                                },
+                                                "initial_radius_km": {},
+                                                "radius_expanded": {
+                                                    "type": "boolean"
+                                                },
+                                                "expansion_steps": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                },
                                                 "freshness_minutes": {},
                                                 "cutoff_at": {
                                                     "type": "string"
@@ -2092,9 +2117,20 @@
                                                 "routing_provider": {
                                                     "type": "string"
                                                 },
+                                                "live_traffic_supported": {
+                                                    "type": "boolean"
+                                                },
                                                 "ranking_strategy": {
                                                     "type": "string",
                                                     "const": "smart_total_delivery_time"
+                                                },
+                                                "delivery_time_formula": {
+                                                    "type": "string",
+                                                    "const": "road_travel_time (volunteer -> sos) + resource_collection_time (volunteer -> collection_camp + handling)"
+                                                },
+                                                "sequential_response_formula": {
+                                                    "type": "string",
+                                                    "const": "volunteer -> collection_camp + handling + collection_camp -> sos (available in total_estimated_response_minutes)"
                                                 },
                                                 "total_candidates_checked": {
                                                     "type": "integer",
@@ -2134,11 +2170,18 @@
                                             },
                                             "required": [
                                                 "radius_km",
+                                                "search_radius_km",
+                                                "initial_radius_km",
+                                                "radius_expanded",
+                                                "expansion_steps",
                                                 "freshness_minutes",
                                                 "cutoff_at",
                                                 "skill_filter",
                                                 "routing_provider",
+                                                "live_traffic_supported",
                                                 "ranking_strategy",
+                                                "delivery_time_formula",
+                                                "sequential_response_formula",
                                                 "total_candidates_checked",
                                                 "excluded_unavailable",
                                                 "excluded_missing_coordinates",
@@ -7372,7 +7415,7 @@
                 }
             }
         },
-        "/camp-admin/volunteers/{volunteerId}/tasks": {
+        "/camp-admin/volunteers/{id}/tasks": {
             "post": {
                 "operationId": "campAdmin.storeTask",
                 "summary": "Assign a camp-level task strictly to a volunteer linked to this camp",
@@ -7381,7 +7424,7 @@
                 ],
                 "parameters": [
                     {
-                        "name": "volunteerId",
+                        "name": "id",
                         "in": "path",
                         "required": true,
                         "schema": {
@@ -8009,25 +8052,6 @@
                             }
                         }
                     },
-                    "403": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "message": {
-                                            "type": "string",
-                                            "const": "Volunteer is not authorized or assigned to this relief camp."
-                                        }
-                                    },
-                                    "required": [
-                                        "message"
-                                    ]
-                                }
-                            }
-                        }
-                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
                     },
@@ -8061,6 +8085,25 @@
                                                 "message"
                                             ]
                                         }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Volunteer is not authorized or assigned to this relief camp."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
                                     ]
                                 }
                             }
@@ -9218,6 +9261,12 @@
                                                     "quantity": {
                                                         "type": "integer"
                                                     },
+                                                    "reserved_quantity": {
+                                                        "type": "integer"
+                                                    },
+                                                    "available_quantity": {
+                                                        "type": "integer"
+                                                    },
                                                     "is_low_stock": {
                                                         "type": "boolean"
                                                     },
@@ -9235,6 +9284,8 @@
                                                     "category",
                                                     "unit",
                                                     "quantity",
+                                                    "reserved_quantity",
+                                                    "available_quantity",
                                                     "is_low_stock",
                                                     "updated_at"
                                                 ]
@@ -10197,6 +10248,16 @@
                         }
                     },
                     {
+                        "name": "expand_radius",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "boolean",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
                         "name": "freshness_minutes",
                         "in": "query",
                         "schema": {
@@ -10936,7 +10997,22 @@
                                         "criteria": {
                                             "type": "object",
                                             "properties": {
-                                                "radius_km": {},
+                                                "radius_km": {
+                                                    "type": "string"
+                                                },
+                                                "search_radius_km": {
+                                                    "type": "string"
+                                                },
+                                                "initial_radius_km": {},
+                                                "radius_expanded": {
+                                                    "type": "boolean"
+                                                },
+                                                "expansion_steps": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                },
                                                 "freshness_minutes": {},
                                                 "cutoff_at": {
                                                     "type": "string"
@@ -10950,9 +11026,20 @@
                                                 "routing_provider": {
                                                     "type": "string"
                                                 },
+                                                "live_traffic_supported": {
+                                                    "type": "boolean"
+                                                },
                                                 "ranking_strategy": {
                                                     "type": "string",
                                                     "const": "smart_total_delivery_time"
+                                                },
+                                                "delivery_time_formula": {
+                                                    "type": "string",
+                                                    "const": "road_travel_time (volunteer -> sos) + resource_collection_time (volunteer -> collection_camp + handling)"
+                                                },
+                                                "sequential_response_formula": {
+                                                    "type": "string",
+                                                    "const": "volunteer -> collection_camp + handling + collection_camp -> sos (available in total_estimated_response_minutes)"
                                                 },
                                                 "total_candidates_checked": {
                                                     "type": "integer",
@@ -10992,11 +11079,18 @@
                                             },
                                             "required": [
                                                 "radius_km",
+                                                "search_radius_km",
+                                                "initial_radius_km",
+                                                "radius_expanded",
+                                                "expansion_steps",
                                                 "freshness_minutes",
                                                 "cutoff_at",
                                                 "skill_filter",
                                                 "routing_provider",
+                                                "live_traffic_supported",
                                                 "ranking_strategy",
+                                                "delivery_time_formula",
+                                                "sequential_response_formula",
                                                 "total_candidates_checked",
                                                 "excluded_unavailable",
                                                 "excluded_missing_coordinates",
@@ -14310,9 +14404,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "post": {
                 "operationId": "disasterEvent.store",
@@ -14412,9 +14508,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/disaster-events/{id}": {
@@ -14443,9 +14541,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "put": {
                 "operationId": "disasterEvent.update",
@@ -14546,9 +14646,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "delete": {
                 "operationId": "disasterEvent.destroy",
@@ -14584,9 +14686,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/v1/disaster-events": {
@@ -15387,9 +15491,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "post": {
                 "operationId": "distribution.store",
@@ -15456,9 +15562,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/distributions/{id}": {
@@ -15487,9 +15595,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/emergency-alerts": {
@@ -15798,7 +15908,7 @@
         },
         "/emergency-alerts/track/{trackingCode}": {
             "get": {
-                "operationId": "emergencyAlert.track_95",
+                "operationId": "emergencyAlert.track_96",
                 "summary": "Public anonymous tracking endpoint by server-generated tracking code.\nOmits personal contact fields to protect affected people's privacy",
                 "tags": [
                     "Emergency SOS",
@@ -15947,11 +16057,80 @@
                                                 "responder_assigned": {
                                                     "type": "boolean"
                                                 },
-                                                "assigned_volunteer_code": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                "assigned_volunteer_code": {},
+                                                "assigned_volunteer_codes": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                },
+                                                "assigned_volunteers": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "assignment_id": {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "volunteer_id": {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "volunteer_code": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "name": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "assistance_category": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "status": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "notes": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "assignment_id",
+                                                                    "volunteer_id",
+                                                                    "volunteer_code",
+                                                                    "name",
+                                                                    "assistance_category",
+                                                                    "status",
+                                                                    "notes"
+                                                                ]
+                                                            },
+                                                            {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "volunteer_code": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "assistance_category": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "status": {
+                                                                        "type": "string"
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "volunteer_code",
+                                                                    "assistance_category",
+                                                                    "status"
+                                                                ]
+                                                            }
+                                                        ]
+                                                    }
                                                 },
                                                 "status_history": {
                                                     "type": "array",
@@ -16010,6 +16189,8 @@
                                                 "cancellation_reason",
                                                 "responder_assigned",
                                                 "assigned_volunteer_code",
+                                                "assigned_volunteer_codes",
+                                                "assigned_volunteers",
                                                 "status_history"
                                             ]
                                         },
@@ -16387,7 +16568,7 @@
         },
         "/v1/sos-requests/{trackingCode}": {
             "get": {
-                "operationId": "emergencyAlert.track_102",
+                "operationId": "emergencyAlert.track_103",
                 "summary": "Public anonymous tracking endpoint by server-generated tracking code.\nOmits personal contact fields to protect affected people's privacy",
                 "tags": [
                     "Emergency SOS",
@@ -16536,11 +16717,80 @@
                                                 "responder_assigned": {
                                                     "type": "boolean"
                                                 },
-                                                "assigned_volunteer_code": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                "assigned_volunteer_code": {},
+                                                "assigned_volunteer_codes": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                },
+                                                "assigned_volunteers": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "assignment_id": {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "volunteer_id": {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "volunteer_code": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "name": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "assistance_category": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "status": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "notes": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "assignment_id",
+                                                                    "volunteer_id",
+                                                                    "volunteer_code",
+                                                                    "name",
+                                                                    "assistance_category",
+                                                                    "status",
+                                                                    "notes"
+                                                                ]
+                                                            },
+                                                            {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "volunteer_code": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "assistance_category": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "status": {
+                                                                        "type": "string"
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "volunteer_code",
+                                                                    "assistance_category",
+                                                                    "status"
+                                                                ]
+                                                            }
+                                                        ]
+                                                    }
                                                 },
                                                 "status_history": {
                                                     "type": "array",
@@ -16599,6 +16849,8 @@
                                                 "cancellation_reason",
                                                 "responder_assigned",
                                                 "assigned_volunteer_code",
+                                                "assigned_volunteer_codes",
+                                                "assigned_volunteers",
                                                 "status_history"
                                             ]
                                         },
@@ -16964,6 +17216,12 @@
                                                             "null"
                                                         ]
                                                     },
+                                                    "navigation_url": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
                                                     "location_name": {
                                                         "type": [
                                                             "string",
@@ -17020,6 +17278,76 @@
                                                             "integer",
                                                             "null"
                                                         ]
+                                                    },
+                                                    "assigned_volunteers": {
+                                                        "type": "array",
+                                                        "items": {
+                                                            "anyOf": [
+                                                                {
+                                                                    "type": "object",
+                                                                    "properties": {
+                                                                        "assignment_id": {
+                                                                            "type": "integer"
+                                                                        },
+                                                                        "volunteer_id": {
+                                                                            "type": "integer"
+                                                                        },
+                                                                        "volunteer_code": {
+                                                                            "type": "string"
+                                                                        },
+                                                                        "name": {
+                                                                            "type": "string"
+                                                                        },
+                                                                        "assistance_category": {
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ]
+                                                                        },
+                                                                        "status": {
+                                                                            "type": "string"
+                                                                        },
+                                                                        "notes": {
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ]
+                                                                        }
+                                                                    },
+                                                                    "required": [
+                                                                        "assignment_id",
+                                                                        "volunteer_id",
+                                                                        "volunteer_code",
+                                                                        "name",
+                                                                        "assistance_category",
+                                                                        "status",
+                                                                        "notes"
+                                                                    ]
+                                                                },
+                                                                {
+                                                                    "type": "object",
+                                                                    "properties": {
+                                                                        "volunteer_code": {
+                                                                            "type": "string"
+                                                                        },
+                                                                        "assistance_category": {
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ]
+                                                                        },
+                                                                        "status": {
+                                                                            "type": "string"
+                                                                        }
+                                                                    },
+                                                                    "required": [
+                                                                        "volunteer_code",
+                                                                        "assistance_category",
+                                                                        "status"
+                                                                    ]
+                                                                }
+                                                            ]
+                                                        }
                                                     },
                                                     "captured_at": {
                                                         "type": [
@@ -17102,11 +17430,13 @@
                                                     "hop_count",
                                                     "latitude",
                                                     "longitude",
+                                                    "navigation_url",
                                                     "location_name",
                                                     "disaster_event_id",
                                                     "shelter_id",
                                                     "associated_camp",
                                                     "assigned_volunteer_id",
+                                                    "assigned_volunteers",
                                                     "captured_at",
                                                     "received_at",
                                                     "synced_at",
@@ -17344,6 +17674,12 @@
                                                         "null"
                                                     ]
                                                 },
+                                                "navigation_url": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
                                                 "location_name": {
                                                     "type": [
                                                         "string",
@@ -17400,6 +17736,76 @@
                                                         "integer",
                                                         "null"
                                                     ]
+                                                },
+                                                "assigned_volunteers": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "assignment_id": {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "volunteer_id": {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "volunteer_code": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "name": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "assistance_category": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "status": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "notes": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "assignment_id",
+                                                                    "volunteer_id",
+                                                                    "volunteer_code",
+                                                                    "name",
+                                                                    "assistance_category",
+                                                                    "status",
+                                                                    "notes"
+                                                                ]
+                                                            },
+                                                            {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "volunteer_code": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "assistance_category": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "status": {
+                                                                        "type": "string"
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "volunteer_code",
+                                                                    "assistance_category",
+                                                                    "status"
+                                                                ]
+                                                            }
+                                                        ]
+                                                    }
                                                 },
                                                 "captured_at": {
                                                     "type": [
@@ -17482,11 +17888,13 @@
                                                 "hop_count",
                                                 "latitude",
                                                 "longitude",
+                                                "navigation_url",
                                                 "location_name",
                                                 "disaster_event_id",
                                                 "shelter_id",
                                                 "associated_camp",
                                                 "assigned_volunteer_id",
+                                                "assigned_volunteers",
                                                 "captured_at",
                                                 "received_at",
                                                 "synced_at",
@@ -17681,6 +18089,12 @@
                                                         "null"
                                                     ]
                                                 },
+                                                "navigation_url": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
                                                 "location_name": {
                                                     "type": [
                                                         "string",
@@ -17737,6 +18151,76 @@
                                                         "integer",
                                                         "null"
                                                     ]
+                                                },
+                                                "assigned_volunteers": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "assignment_id": {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "volunteer_id": {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "volunteer_code": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "name": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "assistance_category": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "status": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "notes": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "assignment_id",
+                                                                    "volunteer_id",
+                                                                    "volunteer_code",
+                                                                    "name",
+                                                                    "assistance_category",
+                                                                    "status",
+                                                                    "notes"
+                                                                ]
+                                                            },
+                                                            {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "volunteer_code": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "assistance_category": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "status": {
+                                                                        "type": "string"
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "volunteer_code",
+                                                                    "assistance_category",
+                                                                    "status"
+                                                                ]
+                                                            }
+                                                        ]
+                                                    }
                                                 },
                                                 "captured_at": {
                                                     "type": [
@@ -17819,11 +18303,13 @@
                                                 "hop_count",
                                                 "latitude",
                                                 "longitude",
+                                                "navigation_url",
                                                 "location_name",
                                                 "disaster_event_id",
                                                 "shelter_id",
                                                 "associated_camp",
                                                 "assigned_volunteer_id",
+                                                "assigned_volunteers",
                                                 "captured_at",
                                                 "received_at",
                                                 "synced_at",
@@ -17887,189 +18373,6 @@
                         "$ref": "#/components/responses/AuthenticationException"
                     }
                 }
-            }
-        },
-        "/emergency-requests": {
-            "get": {
-                "operationId": "emergencyRequest.index",
-                "tags": [
-                    "EmergencyRequest"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "array",
-                                    "items": {
-                                        "$ref": "#/components/schemas/EmergencyRequest"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                "security": []
-            },
-            "post": {
-                "operationId": "emergencyRequest.store",
-                "tags": [
-                    "EmergencyRequest"
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {
-                                    "disaster_event_id": {
-                                        "type": [
-                                            "integer",
-                                            "null"
-                                        ]
-                                    },
-                                    "request_type": {
-                                        "type": "string",
-                                        "maxLength": 100
-                                    },
-                                    "description": {
-                                        "type": [
-                                            "string",
-                                            "null"
-                                        ]
-                                    },
-                                    "location_name": {
-                                        "type": "string",
-                                        "maxLength": 255
-                                    },
-                                    "shelter_id": {
-                                        "type": [
-                                            "integer",
-                                            "null"
-                                        ]
-                                    },
-                                    "people_affected": {
-                                        "type": "integer",
-                                        "minimum": 1
-                                    },
-                                    "priority": {
-                                        "type": "string",
-                                        "enum": [
-                                            "low",
-                                            "medium",
-                                            "high",
-                                            "critical"
-                                        ]
-                                    },
-                                    "requester_name": {
-                                        "type": "string",
-                                        "maxLength": 255
-                                    },
-                                    "requester_phone": {
-                                        "type": [
-                                            "string",
-                                            "null"
-                                        ],
-                                        "maxLength": 30
-                                    }
-                                },
-                                "required": [
-                                    "request_type",
-                                    "location_name",
-                                    "people_affected",
-                                    "priority",
-                                    "requester_name"
-                                ]
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "201": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "status": {
-                                            "type": "string",
-                                            "const": "success"
-                                        },
-                                        "message": {
-                                            "type": "string",
-                                            "const": "Emergency request created successfully."
-                                        },
-                                        "tracking_code": {
-                                            "type": "string"
-                                        },
-                                        "request": {
-                                            "$ref": "#/components/schemas/EmergencyRequest"
-                                        },
-                                        "data": {
-                                            "$ref": "#/components/schemas/EmergencyRequest"
-                                        }
-                                    },
-                                    "required": [
-                                        "status",
-                                        "message",
-                                        "tracking_code",
-                                        "request",
-                                        "data"
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "message": {
-                                            "type": "string",
-                                            "const": "An active emergency request from this phone number already exists for this disaster event."
-                                        },
-                                        "duplicate_request_number": {
-                                            "type": "string"
-                                        },
-                                        "errors": {
-                                            "type": "object",
-                                            "properties": {
-                                                "requester_phone": {
-                                                    "type": "array",
-                                                    "prefixItems": [
-                                                        {
-                                                            "type": "string"
-                                                        }
-                                                    ],
-                                                    "minItems": 1,
-                                                    "maxItems": 1
-                                                }
-                                            },
-                                            "required": [
-                                                "requester_phone"
-                                            ]
-                                        }
-                                    },
-                                    "required": [
-                                        "message",
-                                        "duplicate_request_number",
-                                        "errors"
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ValidationException"
-                    }
-                },
-                "security": []
             }
         },
         "/emergency-requests/track/{code}": {
@@ -18256,9 +18559,232 @@
                                 }
                             }
                         }
+                    },
+                    "429": {
+                        "description": "Too many requests",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
                     }
                 },
                 "security": []
+            }
+        },
+        "/emergency-requests": {
+            "post": {
+                "operationId": "emergencyRequest.store",
+                "tags": [
+                    "EmergencyRequest"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "disaster_event_id": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ]
+                                    },
+                                    "request_type": {
+                                        "type": "string",
+                                        "maxLength": 100
+                                    },
+                                    "description": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "location_name": {
+                                        "type": "string",
+                                        "maxLength": 255
+                                    },
+                                    "shelter_id": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ]
+                                    },
+                                    "people_affected": {
+                                        "type": "integer",
+                                        "minimum": 1
+                                    },
+                                    "priority": {
+                                        "type": "string",
+                                        "enum": [
+                                            "low",
+                                            "medium",
+                                            "high",
+                                            "critical"
+                                        ]
+                                    },
+                                    "requester_name": {
+                                        "type": "string",
+                                        "maxLength": 255
+                                    },
+                                    "requester_phone": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 30
+                                    }
+                                },
+                                "required": [
+                                    "request_type",
+                                    "location_name",
+                                    "people_affected",
+                                    "priority",
+                                    "requester_name"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "status": {
+                                            "type": "string",
+                                            "const": "success"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Emergency request created successfully."
+                                        },
+                                        "tracking_code": {
+                                            "type": "string"
+                                        },
+                                        "request": {
+                                            "$ref": "#/components/schemas/EmergencyRequest"
+                                        },
+                                        "data": {
+                                            "$ref": "#/components/schemas/EmergencyRequest"
+                                        }
+                                    },
+                                    "required": [
+                                        "status",
+                                        "message",
+                                        "tracking_code",
+                                        "request",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "An active emergency request from this phone number already exists for this disaster event."
+                                        },
+                                        "duplicate_request_number": {
+                                            "type": "string"
+                                        },
+                                        "errors": {
+                                            "type": "object",
+                                            "properties": {
+                                                "requester_phone": {
+                                                    "type": "array",
+                                                    "prefixItems": [
+                                                        {
+                                                            "type": "string"
+                                                        }
+                                                    ],
+                                                    "minItems": 1,
+                                                    "maxItems": 1
+                                                }
+                                            },
+                                            "required": [
+                                                "requester_phone"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "duplicate_request_number",
+                                        "errors"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too many requests",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "security": []
+            },
+            "get": {
+                "operationId": "emergencyRequest.index",
+                "tags": [
+                    "EmergencyRequest"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/EmergencyRequest"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
             }
         },
         "/emergency-requests/{id}": {
@@ -18290,9 +18816,11 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "put": {
                 "operationId": "emergencyRequest.update",
@@ -18399,9 +18927,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/incident-reports": {
@@ -18423,9 +18953,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "post": {
                 "operationId": "incidentReport.store",
@@ -18565,9 +19097,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/incident-reports/{id}": {
@@ -18596,9 +19130,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/offline-alerts/sync": {
@@ -21189,7 +21725,10 @@
                             }
                         }
                     },
-                    "403": {
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "409": {
                         "description": "",
                         "content": {
                             "application/json": {
@@ -21197,8 +21736,7 @@
                                     "type": "object",
                                     "properties": {
                                         "message": {
-                                            "type": "string",
-                                            "const": "Resource does not belong to your organization."
+                                            "type": "string"
                                         }
                                     },
                                     "required": [
@@ -21208,8 +21746,40 @@
                             }
                         }
                     },
-                    "422": {
-                        "$ref": "#/components/responses/ValidationException"
+                    "403": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Volunteer does not belong to your organization."
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Resource does not belong to your organization."
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
                     },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
@@ -23733,6 +24303,12 @@
                                                             "string",
                                                             "null"
                                                         ]
+                                                    },
+                                                    "updated_at": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
                                                     }
                                                 },
                                                 "required": [
@@ -23754,7 +24330,8 @@
                                                     "camp_code",
                                                     "assigned_volunteers",
                                                     "assistance_fulfillment",
-                                                    "created_at"
+                                                    "created_at",
+                                                    "updated_at"
                                                 ]
                                             }
                                         }
@@ -23762,6 +24339,284 @@
                                     "required": [
                                         "organization",
                                         "sos_requests"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/organization/sos-requests/{id}/status": {
+            "patch": {
+                "operationId": "organization.updateSosStatus",
+                "summary": "Update the lifecycle status of an organization-owned SOS request",
+                "tags": [
+                    "Organization"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateOrgSosStatusRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "sos_request": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "tracking_code": {
+                                                    "type": "string"
+                                                },
+                                                "simulation_code": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "is_simulation": {
+                                                    "type": "boolean"
+                                                },
+                                                "emergency_type": {
+                                                    "type": "string"
+                                                },
+                                                "description": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "location_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "latitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "longitude": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "people_affected": {
+                                                    "type": "integer"
+                                                },
+                                                "priority": {
+                                                    "type": "string"
+                                                },
+                                                "status": {
+                                                    "type": "string"
+                                                },
+                                                "required_resources": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                },
+                                                "shelter_id": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "camp_name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "camp_code": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "assigned_volunteers": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "assignment_id": {
+                                                                "type": "integer"
+                                                            },
+                                                            "volunteer_id": {
+                                                                "type": "integer"
+                                                            },
+                                                            "volunteer_code": {
+                                                                "type": "string"
+                                                            },
+                                                            "name": {
+                                                                "type": "string"
+                                                            },
+                                                            "assistance_category": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "status": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "assignment_id",
+                                                            "volunteer_id",
+                                                            "volunteer_code",
+                                                            "name",
+                                                            "assistance_category",
+                                                            "status"
+                                                        ]
+                                                    }
+                                                },
+                                                "assistance_fulfillment": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "required_categories": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        },
+                                                        "active_categories": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        },
+                                                        "fulfilled_categories": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        },
+                                                        "covered_categories": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        },
+                                                        "remaining_to_assign": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        },
+                                                        "unfulfilled_categories": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        },
+                                                        "active_assignments_count": {
+                                                            "type": "integer",
+                                                            "minimum": 0
+                                                        },
+                                                        "completed_assignments_count": {
+                                                            "type": "integer",
+                                                            "minimum": 0
+                                                        },
+                                                        "all_categories_fulfilled": {
+                                                            "type": "boolean"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "required_categories",
+                                                        "active_categories",
+                                                        "fulfilled_categories",
+                                                        "covered_categories",
+                                                        "remaining_to_assign",
+                                                        "unfulfilled_categories",
+                                                        "active_assignments_count",
+                                                        "completed_assignments_count",
+                                                        "all_categories_fulfilled"
+                                                    ]
+                                                },
+                                                "created_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "updated_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "tracking_code",
+                                                "simulation_code",
+                                                "is_simulation",
+                                                "emergency_type",
+                                                "description",
+                                                "location_name",
+                                                "latitude",
+                                                "longitude",
+                                                "people_affected",
+                                                "priority",
+                                                "status",
+                                                "required_resources",
+                                                "shelter_id",
+                                                "camp_name",
+                                                "camp_code",
+                                                "assigned_volunteers",
+                                                "assistance_fulfillment",
+                                                "created_at",
+                                                "updated_at"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "sos_request"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Emergency SOS request not found."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
                                     ]
                                 }
                             }
@@ -23833,6 +24688,16 @@
                             ],
                             "minimum": 1,
                             "maximum": 500
+                        }
+                    },
+                    {
+                        "name": "expand_radius",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "boolean",
+                                "null"
+                            ]
                         }
                     },
                     {
@@ -24008,7 +24873,22 @@
                                         "criteria": {
                                             "type": "object",
                                             "properties": {
-                                                "radius_km": {},
+                                                "radius_km": {
+                                                    "type": "string"
+                                                },
+                                                "search_radius_km": {
+                                                    "type": "string"
+                                                },
+                                                "initial_radius_km": {},
+                                                "radius_expanded": {
+                                                    "type": "boolean"
+                                                },
+                                                "expansion_steps": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                },
                                                 "freshness_minutes": {},
                                                 "cutoff_at": {
                                                     "type": "string"
@@ -24022,9 +24902,20 @@
                                                 "routing_provider": {
                                                     "type": "string"
                                                 },
+                                                "live_traffic_supported": {
+                                                    "type": "boolean"
+                                                },
                                                 "ranking_strategy": {
                                                     "type": "string",
                                                     "const": "smart_total_delivery_time"
+                                                },
+                                                "delivery_time_formula": {
+                                                    "type": "string",
+                                                    "const": "road_travel_time (volunteer -> sos) + resource_collection_time (volunteer -> collection_camp + handling)"
+                                                },
+                                                "sequential_response_formula": {
+                                                    "type": "string",
+                                                    "const": "volunteer -> collection_camp + handling + collection_camp -> sos (available in total_estimated_response_minutes)"
                                                 },
                                                 "total_candidates_checked": {
                                                     "type": "integer",
@@ -24064,11 +24955,18 @@
                                             },
                                             "required": [
                                                 "radius_km",
+                                                "search_radius_km",
+                                                "initial_radius_km",
+                                                "radius_expanded",
+                                                "expansion_steps",
                                                 "freshness_minutes",
                                                 "cutoff_at",
                                                 "skill_filter",
                                                 "routing_provider",
+                                                "live_traffic_supported",
                                                 "ranking_strategy",
+                                                "delivery_time_formula",
+                                                "sequential_response_formula",
                                                 "total_candidates_checked",
                                                 "excluded_unavailable",
                                                 "excluded_missing_coordinates",
@@ -26101,9 +26999,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "post": {
                 "operationId": "organization.store",
@@ -26194,9 +27094,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/organizations/{id}": {
@@ -26229,9 +27131,11 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "put": {
                 "operationId": "organization.update",
@@ -26322,9 +27226,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/relief-requests": {
@@ -26346,9 +27252,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "post": {
                 "operationId": "reliefRequest.store",
@@ -26430,9 +27338,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/relief-requests/{id}": {
@@ -26461,9 +27371,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "put": {
                 "operationId": "reliefRequest.update",
@@ -26530,9 +27442,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/resources": {
@@ -26554,9 +27468,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "post": {
                 "operationId": "resource.store",
@@ -26630,9 +27546,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/resources/{id}": {
@@ -26661,9 +27579,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "put": {
                 "operationId": "resource.update",
@@ -26740,9 +27660,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/shelters": {
@@ -26764,9 +27686,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "post": {
                 "operationId": "shelter.store",
@@ -26858,9 +27782,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/shelters/{id}": {
@@ -26889,9 +27815,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "put": {
                 "operationId": "shelter.update",
@@ -26983,9 +27911,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/v1/shelters/nearby": {
@@ -27916,9 +28846,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "post": {
                 "operationId": "volunteer.store",
@@ -27991,9 +28923,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/volunteers/{id}": {
@@ -28022,9 +28956,11 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             },
             "put": {
                 "operationId": "volunteer.update",
@@ -28097,9 +29033,11 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     }
-                },
-                "security": []
+                }
             }
         },
         "/volunteer/assignments": {
@@ -30125,6 +31063,16 @@
                         }
                     },
                     {
+                        "name": "expand_radius",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "boolean",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
                         "name": "freshness_minutes",
                         "in": "query",
                         "schema": {
@@ -30227,433 +31175,16 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean"
-                                        },
-                                        "message": {
-                                            "type": "string",
-                                            "const": "Nearby eligible volunteers identified."
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "target": {
-                                                    "type": "object",
-                                                    "properties": {
-                                                        "emergency_request_id": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "tracking_code": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "emergency_type": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "priority": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "latitude": {
-                                                            "type": "number"
-                                                        },
-                                                        "longitude": {
-                                                            "type": "number"
-                                                        },
-                                                        "location_name": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "shelter_id": {
-                                                            "type": [
-                                                                "string",
-                                                                "integer",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "camp_name": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        }
-                                                    },
-                                                    "required": [
-                                                        "emergency_request_id",
-                                                        "tracking_code",
-                                                        "emergency_type",
-                                                        "priority",
-                                                        "latitude",
-                                                        "longitude",
-                                                        "location_name",
-                                                        "shelter_id",
-                                                        "camp_name"
-                                                    ]
-                                                },
-                                                "criteria": {
-                                                    "type": "object",
-                                                    "properties": {
-                                                        "radius_km": {},
-                                                        "freshness_minutes": {},
-                                                        "cutoff_at": {
-                                                            "type": "string"
-                                                        },
-                                                        "skill_filter": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "routing_provider": {
-                                                            "type": "string"
-                                                        },
-                                                        "ranking_strategy": {
-                                                            "type": "string",
-                                                            "const": "smart_total_delivery_time"
-                                                        },
-                                                        "total_candidates_checked": {
-                                                            "type": "integer",
-                                                            "const": 0
-                                                        },
-                                                        "excluded_unavailable": {
-                                                            "type": "integer",
-                                                            "const": 0
-                                                        },
-                                                        "excluded_missing_coordinates": {
-                                                            "type": "integer",
-                                                            "const": 0
-                                                        },
-                                                        "excluded_outdated_without_camp": {
-                                                            "type": "integer",
-                                                            "const": 0
-                                                        },
-                                                        "excluded_outside_radius": {
-                                                            "type": "integer",
-                                                            "const": 0
-                                                        },
-                                                        "routable_count": {
-                                                            "type": "integer"
-                                                        },
-                                                        "route_unavailable_count": {
-                                                            "type": "integer"
-                                                        },
-                                                        "complete_delivery_estimates_count": {
-                                                            "type": "integer"
-                                                        },
-                                                        "incomplete_delivery_estimates_count": {
-                                                            "type": "integer"
-                                                        },
-                                                        "returned_count": {
-                                                            "type": "integer"
-                                                        }
-                                                    },
-                                                    "required": [
-                                                        "radius_km",
-                                                        "freshness_minutes",
-                                                        "cutoff_at",
-                                                        "skill_filter",
-                                                        "routing_provider",
-                                                        "ranking_strategy",
-                                                        "total_candidates_checked",
-                                                        "excluded_unavailable",
-                                                        "excluded_missing_coordinates",
-                                                        "excluded_outdated_without_camp",
-                                                        "excluded_outside_radius",
-                                                        "routable_count",
-                                                        "route_unavailable_count",
-                                                        "complete_delivery_estimates_count",
-                                                        "incomplete_delivery_estimates_count",
-                                                        "returned_count"
-                                                    ]
-                                                },
-                                                "resource_collection": {
-                                                    "type": "object",
-                                                    "properties": {
-                                                        "status": {
-                                                            "type": "string",
-                                                            "enum": [
-                                                                "available",
-                                                                "insufficient",
-                                                                "unavailable",
-                                                                "not_required"
-                                                            ]
-                                                        },
-                                                        "has_requested_resources": {
-                                                            "type": "boolean"
-                                                        },
-                                                        "collection_camp": {
-                                                            "type": [
-                                                                "object",
-                                                                "null"
-                                                            ],
-                                                            "properties": {
-                                                                "shelter_id": {
-                                                                    "type": "string"
-                                                                },
-                                                                "shelter_name": {
-                                                                    "type": "string"
-                                                                },
-                                                                "area": {
-                                                                    "type": "string"
-                                                                },
-                                                                "latitude": {
-                                                                    "type": [
-                                                                        "number",
-                                                                        "null"
-                                                                    ]
-                                                                },
-                                                                "longitude": {
-                                                                    "type": [
-                                                                        "number",
-                                                                        "null"
-                                                                    ]
-                                                                },
-                                                                "is_sos_assigned_camp": {
-                                                                    "type": "boolean"
-                                                                },
-                                                                "organization_id": {
-                                                                    "type": "string"
-                                                                }
-                                                            },
-                                                            "required": [
-                                                                "shelter_id",
-                                                                "shelter_name",
-                                                                "area",
-                                                                "latitude",
-                                                                "longitude",
-                                                                "is_sos_assigned_camp",
-                                                                "organization_id"
-                                                            ]
-                                                        },
-                                                        "collection_handling_minutes": {
-                                                            "type": [
-                                                                "number",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "total_requested_units": {
-                                                            "type": "number"
-                                                        },
-                                                        "total_available_units": {
-                                                            "type": "integer",
-                                                            "const": 0
-                                                        },
-                                                        "total_shortage_units": {
-                                                            "type": "number"
-                                                        },
-                                                        "requested_resources": {
-                                                            "anyOf": [
-                                                                {
-                                                                    "type": "array"
-                                                                },
-                                                                {
-                                                                    "type": "array",
-                                                                    "items": {
-                                                                        "type": "object",
-                                                                        "properties": {
-                                                                            "resource": {
-                                                                                "type": "string"
-                                                                            },
-                                                                            "requested_quantity": {
-                                                                                "type": "string"
-                                                                            },
-                                                                            "available_quantity": {
-                                                                                "type": "integer",
-                                                                                "const": 0
-                                                                            },
-                                                                            "shortage_quantity": {},
-                                                                            "matched_inventory_item": {
-                                                                                "type": [
-                                                                                    "string",
-                                                                                    "null"
-                                                                                ]
-                                                                            },
-                                                                            "unit": {
-                                                                                "type": "string"
-                                                                            },
-                                                                            "status": {
-                                                                                "type": "string",
-                                                                                "enum": [
-                                                                                    "unavailable",
-                                                                                    "available",
-                                                                                    "insufficient"
-                                                                                ]
-                                                                            },
-                                                                            "camp_shelter_id": {
-                                                                                "type": "integer"
-                                                                            }
-                                                                        },
-                                                                        "required": [
-                                                                            "resource",
-                                                                            "requested_quantity",
-                                                                            "available_quantity",
-                                                                            "shortage_quantity",
-                                                                            "matched_inventory_item",
-                                                                            "unit",
-                                                                            "status",
-                                                                            "camp_shelter_id"
-                                                                        ]
-                                                                    }
-                                                                }
-                                                            ]
-                                                        },
-                                                        "camp_to_sos_travel_minutes": {
-                                                            "type": "null"
-                                                        },
-                                                        "camp_to_sos_distance_km": {
-                                                            "type": "null"
-                                                        }
-                                                    },
-                                                    "required": [
-                                                        "status",
-                                                        "has_requested_resources",
-                                                        "collection_camp",
-                                                        "collection_handling_minutes",
-                                                        "total_requested_units",
-                                                        "total_available_units",
-                                                        "total_shortage_units",
-                                                        "requested_resources",
-                                                        "camp_to_sos_travel_minutes",
-                                                        "camp_to_sos_distance_km"
-                                                    ]
-                                                },
-                                                "recommended_volunteer": {},
-                                                "volunteers": {
-                                                    "type": "array",
-                                                    "items": {}
-                                                }
-                                            },
-                                            "required": [
-                                                "target",
-                                                "criteria",
-                                                "resource_collection",
-                                                "recommended_volunteer",
-                                                "volunteers"
-                                            ]
-                                        },
-                                        "errors": {
-                                            "type": "null"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "message",
-                                        "data",
-                                        "errors"
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ValidationException"
-                    },
-                    "403": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "anyOf": [
-                                        {
-                                            "type": "object",
-                                            "properties": {
-                                                "success": {
-                                                    "type": "boolean"
-                                                },
-                                                "message": {
-                                                    "type": "string",
-                                                    "const": "This SOS request does not belong to your assigned relief camp."
-                                                },
-                                                "data": {
-                                                    "type": "null"
-                                                },
-                                                "errors": {
-                                                    "type": "null"
-                                                }
-                                            },
-                                            "required": [
-                                                "success",
-                                                "message",
-                                                "data",
-                                                "errors"
-                                            ]
-                                        },
-                                        {
-                                            "type": "object",
-                                            "properties": {
-                                                "success": {
-                                                    "type": "boolean"
-                                                },
-                                                "message": {
-                                                    "type": "string",
-                                                    "const": "Authorized coordinator role (admin, organization, or camp_admin) required."
-                                                },
-                                                "data": {
-                                                    "type": "null"
-                                                },
-                                                "errors": {
-                                                    "type": "null"
-                                                }
-                                            },
-                                            "required": [
-                                                "success",
-                                                "message",
-                                                "data",
-                                                "errors"
-                                            ]
-                                        }
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "404": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean"
-                                        },
-                                        "message": {
-                                            "type": "string",
-                                            "const": "Emergency SOS request not found."
-                                        },
-                                        "data": {
-                                            "type": "null"
-                                        },
-                                        "errors": {
-                                            "type": "null"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "message",
-                                        "data",
-                                        "errors"
-                                    ]
+                                    "type": "object"
                                 }
                             }
                         }
                     },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     }
                 }
             }
@@ -30722,6 +31253,16 @@
                         }
                     },
                     {
+                        "name": "expand_radius",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "boolean",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
                         "name": "freshness_minutes",
                         "in": "query",
                         "schema": {
@@ -30824,433 +31365,16 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean"
-                                        },
-                                        "message": {
-                                            "type": "string",
-                                            "const": "Nearby eligible volunteers identified for emergency alert."
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "target": {
-                                                    "type": "object",
-                                                    "properties": {
-                                                        "emergency_request_id": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "tracking_code": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "emergency_type": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "priority": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "latitude": {
-                                                            "type": "number"
-                                                        },
-                                                        "longitude": {
-                                                            "type": "number"
-                                                        },
-                                                        "location_name": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "shelter_id": {
-                                                            "type": [
-                                                                "string",
-                                                                "integer",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "camp_name": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        }
-                                                    },
-                                                    "required": [
-                                                        "emergency_request_id",
-                                                        "tracking_code",
-                                                        "emergency_type",
-                                                        "priority",
-                                                        "latitude",
-                                                        "longitude",
-                                                        "location_name",
-                                                        "shelter_id",
-                                                        "camp_name"
-                                                    ]
-                                                },
-                                                "criteria": {
-                                                    "type": "object",
-                                                    "properties": {
-                                                        "radius_km": {},
-                                                        "freshness_minutes": {},
-                                                        "cutoff_at": {
-                                                            "type": "string"
-                                                        },
-                                                        "skill_filter": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "routing_provider": {
-                                                            "type": "string"
-                                                        },
-                                                        "ranking_strategy": {
-                                                            "type": "string",
-                                                            "const": "smart_total_delivery_time"
-                                                        },
-                                                        "total_candidates_checked": {
-                                                            "type": "integer",
-                                                            "const": 0
-                                                        },
-                                                        "excluded_unavailable": {
-                                                            "type": "integer",
-                                                            "const": 0
-                                                        },
-                                                        "excluded_missing_coordinates": {
-                                                            "type": "integer",
-                                                            "const": 0
-                                                        },
-                                                        "excluded_outdated_without_camp": {
-                                                            "type": "integer",
-                                                            "const": 0
-                                                        },
-                                                        "excluded_outside_radius": {
-                                                            "type": "integer",
-                                                            "const": 0
-                                                        },
-                                                        "routable_count": {
-                                                            "type": "integer"
-                                                        },
-                                                        "route_unavailable_count": {
-                                                            "type": "integer"
-                                                        },
-                                                        "complete_delivery_estimates_count": {
-                                                            "type": "integer"
-                                                        },
-                                                        "incomplete_delivery_estimates_count": {
-                                                            "type": "integer"
-                                                        },
-                                                        "returned_count": {
-                                                            "type": "integer"
-                                                        }
-                                                    },
-                                                    "required": [
-                                                        "radius_km",
-                                                        "freshness_minutes",
-                                                        "cutoff_at",
-                                                        "skill_filter",
-                                                        "routing_provider",
-                                                        "ranking_strategy",
-                                                        "total_candidates_checked",
-                                                        "excluded_unavailable",
-                                                        "excluded_missing_coordinates",
-                                                        "excluded_outdated_without_camp",
-                                                        "excluded_outside_radius",
-                                                        "routable_count",
-                                                        "route_unavailable_count",
-                                                        "complete_delivery_estimates_count",
-                                                        "incomplete_delivery_estimates_count",
-                                                        "returned_count"
-                                                    ]
-                                                },
-                                                "resource_collection": {
-                                                    "type": "object",
-                                                    "properties": {
-                                                        "status": {
-                                                            "type": "string",
-                                                            "enum": [
-                                                                "available",
-                                                                "insufficient",
-                                                                "unavailable",
-                                                                "not_required"
-                                                            ]
-                                                        },
-                                                        "has_requested_resources": {
-                                                            "type": "boolean"
-                                                        },
-                                                        "collection_camp": {
-                                                            "type": [
-                                                                "object",
-                                                                "null"
-                                                            ],
-                                                            "properties": {
-                                                                "shelter_id": {
-                                                                    "type": "string"
-                                                                },
-                                                                "shelter_name": {
-                                                                    "type": "string"
-                                                                },
-                                                                "area": {
-                                                                    "type": "string"
-                                                                },
-                                                                "latitude": {
-                                                                    "type": [
-                                                                        "number",
-                                                                        "null"
-                                                                    ]
-                                                                },
-                                                                "longitude": {
-                                                                    "type": [
-                                                                        "number",
-                                                                        "null"
-                                                                    ]
-                                                                },
-                                                                "is_sos_assigned_camp": {
-                                                                    "type": "boolean"
-                                                                },
-                                                                "organization_id": {
-                                                                    "type": "string"
-                                                                }
-                                                            },
-                                                            "required": [
-                                                                "shelter_id",
-                                                                "shelter_name",
-                                                                "area",
-                                                                "latitude",
-                                                                "longitude",
-                                                                "is_sos_assigned_camp",
-                                                                "organization_id"
-                                                            ]
-                                                        },
-                                                        "collection_handling_minutes": {
-                                                            "type": [
-                                                                "number",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "total_requested_units": {
-                                                            "type": "number"
-                                                        },
-                                                        "total_available_units": {
-                                                            "type": "integer",
-                                                            "const": 0
-                                                        },
-                                                        "total_shortage_units": {
-                                                            "type": "number"
-                                                        },
-                                                        "requested_resources": {
-                                                            "anyOf": [
-                                                                {
-                                                                    "type": "array"
-                                                                },
-                                                                {
-                                                                    "type": "array",
-                                                                    "items": {
-                                                                        "type": "object",
-                                                                        "properties": {
-                                                                            "resource": {
-                                                                                "type": "string"
-                                                                            },
-                                                                            "requested_quantity": {
-                                                                                "type": "string"
-                                                                            },
-                                                                            "available_quantity": {
-                                                                                "type": "integer",
-                                                                                "const": 0
-                                                                            },
-                                                                            "shortage_quantity": {},
-                                                                            "matched_inventory_item": {
-                                                                                "type": [
-                                                                                    "string",
-                                                                                    "null"
-                                                                                ]
-                                                                            },
-                                                                            "unit": {
-                                                                                "type": "string"
-                                                                            },
-                                                                            "status": {
-                                                                                "type": "string",
-                                                                                "enum": [
-                                                                                    "unavailable",
-                                                                                    "available",
-                                                                                    "insufficient"
-                                                                                ]
-                                                                            },
-                                                                            "camp_shelter_id": {
-                                                                                "type": "integer"
-                                                                            }
-                                                                        },
-                                                                        "required": [
-                                                                            "resource",
-                                                                            "requested_quantity",
-                                                                            "available_quantity",
-                                                                            "shortage_quantity",
-                                                                            "matched_inventory_item",
-                                                                            "unit",
-                                                                            "status",
-                                                                            "camp_shelter_id"
-                                                                        ]
-                                                                    }
-                                                                }
-                                                            ]
-                                                        },
-                                                        "camp_to_sos_travel_minutes": {
-                                                            "type": "null"
-                                                        },
-                                                        "camp_to_sos_distance_km": {
-                                                            "type": "null"
-                                                        }
-                                                    },
-                                                    "required": [
-                                                        "status",
-                                                        "has_requested_resources",
-                                                        "collection_camp",
-                                                        "collection_handling_minutes",
-                                                        "total_requested_units",
-                                                        "total_available_units",
-                                                        "total_shortage_units",
-                                                        "requested_resources",
-                                                        "camp_to_sos_travel_minutes",
-                                                        "camp_to_sos_distance_km"
-                                                    ]
-                                                },
-                                                "recommended_volunteer": {},
-                                                "volunteers": {
-                                                    "type": "array",
-                                                    "items": {}
-                                                }
-                                            },
-                                            "required": [
-                                                "target",
-                                                "criteria",
-                                                "resource_collection",
-                                                "recommended_volunteer",
-                                                "volunteers"
-                                            ]
-                                        },
-                                        "errors": {
-                                            "type": "null"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "message",
-                                        "data",
-                                        "errors"
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ValidationException"
-                    },
-                    "403": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "anyOf": [
-                                        {
-                                            "type": "object",
-                                            "properties": {
-                                                "success": {
-                                                    "type": "boolean"
-                                                },
-                                                "message": {
-                                                    "type": "string",
-                                                    "const": "This SOS request does not belong to your assigned relief camp."
-                                                },
-                                                "data": {
-                                                    "type": "null"
-                                                },
-                                                "errors": {
-                                                    "type": "null"
-                                                }
-                                            },
-                                            "required": [
-                                                "success",
-                                                "message",
-                                                "data",
-                                                "errors"
-                                            ]
-                                        },
-                                        {
-                                            "type": "object",
-                                            "properties": {
-                                                "success": {
-                                                    "type": "boolean"
-                                                },
-                                                "message": {
-                                                    "type": "string",
-                                                    "const": "Authorized coordinator role (admin, organization, or camp_admin) required."
-                                                },
-                                                "data": {
-                                                    "type": "null"
-                                                },
-                                                "errors": {
-                                                    "type": "null"
-                                                }
-                                            },
-                                            "required": [
-                                                "success",
-                                                "message",
-                                                "data",
-                                                "errors"
-                                            ]
-                                        }
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "404": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean"
-                                        },
-                                        "message": {
-                                            "type": "string",
-                                            "const": "Emergency SOS request not found."
-                                        },
-                                        "data": {
-                                            "type": "null"
-                                        },
-                                        "errors": {
-                                            "type": "null"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "message",
-                                        "data",
-                                        "errors"
-                                    ]
+                                    "type": "object"
                                 }
                             }
                         }
                     },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     }
                 }
             }
@@ -33804,6 +33928,35 @@
                 },
                 "title": "UpdateOrgProfileRequest"
             },
+            "UpdateOrgSosStatusRequest": {
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "pending",
+                            "processing",
+                            "assigned",
+                            "accepted",
+                            "in_progress",
+                            "resolved",
+                            "rejected",
+                            "cancelled"
+                        ]
+                    },
+                    "note": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 500
+                    }
+                },
+                "required": [
+                    "status"
+                ],
+                "title": "UpdateOrgSosStatusRequest"
+            },
             "UpdateShelterOccupancyRequest": {
                 "type": "object",
                 "properties": {
@@ -34431,8 +34584,8 @@
                     }
                 }
             },
-            "ModelNotFoundException": {
-                "description": "Not found",
+            "AuthorizationException": {
+                "description": "Authorization error",
                 "content": {
                     "application/json": {
                         "schema": {
@@ -34450,8 +34603,8 @@
                     }
                 }
             },
-            "AuthorizationException": {
-                "description": "Authorization error",
+            "ModelNotFoundException": {
+                "description": "Not found",
                 "content": {
                     "application/json": {
                         "schema": {

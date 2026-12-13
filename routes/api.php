@@ -57,6 +57,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/supply-requests/{id}/fulfill', [OrganizationController::class, 'fulfillSupplyRequest']);
 
         Route::get('/sos-requests', [OrganizationController::class, 'sosRequests']);
+        Route::patch('/sos-requests/{id}/status', [OrganizationController::class, 'updateSosStatus'])
+            ->middleware('limit.json:64');
         Route::get('/sos-requests/{id}/nearby-volunteers', [OrganizationController::class, 'nearbyVolunteersForSos']);
         Route::post('/sos-requests/{id}/assign-volunteer', [OrganizationController::class, 'assignVolunteerToSos'])
             ->middleware('limit.json:64');
@@ -78,77 +80,71 @@ Route::middleware('auth:sanctum')->group(function () {
 });
 
 // ==============================================================================
-// 2. ORGANIZATIONS (NGOS, HOSPITALS, DISASTER RESPONSE TEAMS)
+// 2. PUBLIC CITIZEN PORTAL LEGACY SOS INTAKE & TRACKING (INTENTIONALLY PUBLIC)
 // ==============================================================================
-Route::get('/organizations', [OrganizationController::class, 'index']);
-Route::get('/organizations/{id}', [OrganizationController::class, 'show']);
-Route::post('/organizations', [OrganizationController::class, 'store']);
-Route::put('/organizations/{id}', [OrganizationController::class, 'update']);
+Route::get('/emergency-requests/track/{code}', [EmergencyRequestController::class, 'trackByCode'])
+    ->middleware('throttle:public-read');
+Route::post('/emergency-requests', [EmergencyRequestController::class, 'store'])
+    ->middleware('throttle:public-sos');
 
 // ==============================================================================
-// 3. EMERGENCY REQUESTS & CITIZEN TRACKING
+// 3. PROTECTED LEGACY MANAGEMENT & CRUD ENDPOINTS (ADMIN ONLY)
 // ==============================================================================
-Route::get('/emergency-requests', [EmergencyRequestController::class, 'index']);
-Route::get('/emergency-requests/track/{code}', [EmergencyRequestController::class, 'trackByCode']);
-Route::get('/emergency-requests/{id}', [EmergencyRequestController::class, 'show']);
-Route::post('/emergency-requests', [EmergencyRequestController::class, 'store']);
-Route::put('/emergency-requests/{id}', [EmergencyRequestController::class, 'update']);
+Route::middleware(['auth:sanctum', 'admin'])->group(function () {
+    // Organizations (NGOs, hospitals, disaster response teams)
+    Route::get('/organizations', [OrganizationController::class, 'index']);
+    Route::get('/organizations/{id}', [OrganizationController::class, 'show']);
+    Route::post('/organizations', [OrganizationController::class, 'store']);
+    Route::put('/organizations/{id}', [OrganizationController::class, 'update']);
 
-// ==============================================================================
-// 4. DISASTER EVENTS
-// ==============================================================================
-Route::get('/disaster-events', [DisasterEventController::class, 'index']);
-Route::get('/disaster-events/{id}', [DisasterEventController::class, 'show']);
-Route::post('/disaster-events', [DisasterEventController::class, 'store']);
-Route::put('/disaster-events/{id}', [DisasterEventController::class, 'update']);
-Route::delete('/disaster-events/{id}', [DisasterEventController::class, 'destroy']);
+    // Emergency requests management & sensitive requester data
+    Route::get('/emergency-requests', [EmergencyRequestController::class, 'index']);
+    Route::get('/emergency-requests/{id}', [EmergencyRequestController::class, 'show']);
+    Route::put('/emergency-requests/{id}', [EmergencyRequestController::class, 'update']);
+
+    // Legacy disaster events CRUD (public feed served via /api/v1/disaster-events*)
+    Route::get('/disaster-events', [DisasterEventController::class, 'index']);
+    Route::get('/disaster-events/{id}', [DisasterEventController::class, 'show']);
+    Route::post('/disaster-events', [DisasterEventController::class, 'store']);
+    Route::put('/disaster-events/{id}', [DisasterEventController::class, 'update']);
+    Route::delete('/disaster-events/{id}', [DisasterEventController::class, 'destroy']);
+
+    // Incident reports
+    Route::get('/incident-reports', [IncidentReportController::class, 'index']);
+    Route::get('/incident-reports/{id}', [IncidentReportController::class, 'show']);
+    Route::post('/incident-reports', [IncidentReportController::class, 'store']);
+
+    // Warehouse resources
+    Route::get('/resources', [ResourceController::class, 'index']);
+    Route::get('/resources/{id}', [ResourceController::class, 'show']);
+    Route::post('/resources', [ResourceController::class, 'store']);
+    Route::put('/resources/{id}', [ResourceController::class, 'update']);
+
+    // Aid distributions
+    Route::get('/distributions', [DistributionController::class, 'index']);
+    Route::get('/distributions/{id}', [DistributionController::class, 'show']);
+    Route::post('/distributions', [DistributionController::class, 'store']);
+
+    // Legacy shelters CRUD (public discovery served via /api/v1/shelters*)
+    Route::get('/shelters', [ShelterController::class, 'index']);
+    Route::get('/shelters/{id}', [ShelterController::class, 'show']);
+    Route::post('/shelters', [ShelterController::class, 'store']);
+    Route::put('/shelters/{id}', [ShelterController::class, 'update']);
+
+    // Legacy volunteers CRUD (contains volunteer PII & location data)
+    Route::get('/volunteers', [VolunteerController::class, 'index']);
+    Route::get('/volunteers/{id}', [VolunteerController::class, 'show']);
+    Route::post('/volunteers', [VolunteerController::class, 'store']);
+    Route::put('/volunteers/{id}', [VolunteerController::class, 'update']);
+
+    // Relief requests
+    Route::get('/relief-requests', [ReliefRequestController::class, 'index']);
+    Route::get('/relief-requests/{id}', [ReliefRequestController::class, 'show']);
+    Route::post('/relief-requests', [ReliefRequestController::class, 'store']);
+    Route::put('/relief-requests/{id}', [ReliefRequestController::class, 'update']);
+});
+
 Route::view('/disaster-test', 'disaster-test');
-
-// ==============================================================================
-// 5. INCIDENT REPORTS
-// ==============================================================================
-Route::get('/incident-reports', [IncidentReportController::class, 'index']);
-Route::get('/incident-reports/{id}', [IncidentReportController::class, 'show']);
-Route::post('/incident-reports', [IncidentReportController::class, 'store']);
-
-// ==============================================================================
-// 6. WAREHOUSE RESOURCES
-// ==============================================================================
-Route::get('/resources', [ResourceController::class, 'index']);
-Route::get('/resources/{id}', [ResourceController::class, 'show']);
-Route::post('/resources', [ResourceController::class, 'store']);
-Route::put('/resources/{id}', [ResourceController::class, 'update']);
-
-// ==============================================================================
-// 7. AID DISTRIBUTIONS
-// ==============================================================================
-Route::get('/distributions', [DistributionController::class, 'index']);
-Route::get('/distributions/{id}', [DistributionController::class, 'show']);
-Route::post('/distributions', [DistributionController::class, 'store']);
-
-// ==============================================================================
-// 8. SHELTERS
-// ==============================================================================
-Route::get('/shelters', [ShelterController::class, 'index']);
-Route::get('/shelters/{id}', [ShelterController::class, 'show']);
-Route::post('/shelters', [ShelterController::class, 'store']);
-Route::put('/shelters/{id}', [ShelterController::class, 'update']);
-
-// ==============================================================================
-// 9. VOLUNTEERS
-// ==============================================================================
-Route::get('/volunteers', [VolunteerController::class, 'index']);
-Route::get('/volunteers/{id}', [VolunteerController::class, 'show']);
-Route::post('/volunteers', [VolunteerController::class, 'store']);
-Route::put('/volunteers/{id}', [VolunteerController::class, 'update']);
-
-// ==============================================================================
-// 10. RELIEF REQUESTS
-// ==============================================================================
-Route::get('/relief-requests', [ReliefRequestController::class, 'index']);
-Route::get('/relief-requests/{id}', [ReliefRequestController::class, 'show']);
-Route::post('/relief-requests', [ReliefRequestController::class, 'store']);
-Route::put('/relief-requests/{id}', [ReliefRequestController::class, 'update']);
 
 // ==============================================================================
 // 11. ANDROID VOLUNTEER AUTHENTICATION & SELF-SERVICE

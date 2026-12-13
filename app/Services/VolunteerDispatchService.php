@@ -19,8 +19,10 @@ class VolunteerDispatchService
 
     private const BUSY_VOLUNTEER_STATUSES = ['assigned', 'accepted', 'in_progress', 'busy', 'offline', 'unavailable'];
 
-    public function __construct(private readonly EmergencyAlertService $alertService)
-    {
+    public function __construct(
+        private readonly EmergencyAlertService $alertService,
+        private readonly InventoryReservationService $reservationService,
+    ) {
     }
 
     /**
@@ -143,6 +145,14 @@ class VolunteerDispatchService
                 'assignment_status' => 'assigned',
                 'current_activity' => 'Assigned to ' . $lockedAlert->request_number . $catSuffix,
             ]);
+
+            $this->reservationService->reserveForAssignment(
+                $assignment,
+                $lockedAlert,
+                $resolvedCamp,
+                $assignedBy,
+                $normalizedCategory
+            );
 
             return $assignment->fresh(['volunteer.user', 'emergencyRequest.shelter', 'shelter', 'assignedByUser']);
         });

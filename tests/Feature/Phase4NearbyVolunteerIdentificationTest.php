@@ -367,16 +367,26 @@ class Phase4NearbyVolunteerIdentificationTest extends TestCase
         $this->assertSame('camp_fallback', $byId[$s['volMissingFallback']['volunteer']->volunteer_id]['location_source']);
         $this->assertSame('missing', $byId[$s['volMissingFallback']['volunteer']->volunteer_id]['gps_status']);
 
-        // Exclusion counters strictly reflect unavailable/busy/deactivated/no-coords
+        // Exclusion counters on Camp Admin strictly enforce camp-level volunteer isolation (only Camp A volunteers)
         $criteria = $res->json('criteria');
         $this->assertSame(30, $criteria['freshness_minutes']);
         $this->assertSame(3, $criteria['excluded_unavailable']);
-        $this->assertSame(1, $criteria['excluded_missing_coordinates']);
-        $this->assertSame(1, $criteria['excluded_outdated_without_camp']);
+        $this->assertSame(0, $criteria['excluded_missing_coordinates']);
+        $this->assertSame(0, $criteria['excluded_outdated_without_camp']);
+
+        // Organization Admin endpoint evaluates organization-wide pool including unassigned no-camp volunteers
+        $orgToken = $s['orgUser']->createToken('org')->plainTextToken;
+        $orgRes = $this->asToken($orgToken)
+            ->getJson("/api/organization/sos-requests/{$s['sos']->id}/nearby-volunteers")
+            ->assertStatus(200);
+        $orgCriteria = $orgRes->json('criteria');
+        $this->assertSame(3, $orgCriteria['excluded_unavailable']);
+        $this->assertSame(1, $orgCriteria['excluded_missing_coordinates']);
+        $this->assertSame(1, $orgCriteria['excluded_outdated_without_camp']);
 
         // Configurable freshness_minutes query override: set to 120 min so 90-min-old GPS becomes fresh live_gps!
-        $overrideRes = $this->asToken($campAdminToken)
-            ->getJson("/api/camp-admin/sos-requests/{$s['sos']->id}/nearby-volunteers?freshness_minutes=120")
+        $overrideRes = $this->asToken($orgToken)
+            ->getJson("/api/organization/sos-requests/{$s['sos']->id}/nearby-volunteers?freshness_minutes=120")
             ->assertStatus(200);
         $overrideById = collect($overrideRes->json('volunteers'))->keyBy('volunteer_id');
         $this->assertSame('live_gps', $overrideById[$s['volStaleFallback']['volunteer']->volunteer_id]['location_source']);
