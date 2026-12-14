@@ -43,7 +43,8 @@ Required headers on all authenticated routes:
 ### A. Authentication
 - `POST /api/volunteer/register` — Creates Volunteer + active User account and returns Bearer `token`.
 - `POST /api/volunteer/login` — Body: `{ "identifier": "<email | VOL-YYYY-NNNN | volunteer_id>", "password": "..." }`. Returns `{ token, user, volunteer }`.
-- `POST /api/volunteer/forgot-password` & `POST /api/volunteer/reset-password` — OTP password reset (revokes old tokens).
+- `POST /api/volunteer/forgot-password` — Body: `{ "identifier": "<email | VOL-YYYY-NNNN | volunteer_id>" }` (optional `email`). Sends a single-use password reset email link (`GET /volunteer/reset-password?token=...&email=...`) valid for 60 minutes; returns generic success without exposing accounts.
+- `POST /api/volunteer/reset-password` — Used by the web reset page (`token`, `email`, `password`, `password_confirmation`) to update the hashed password and revoke all existing Sanctum tokens.
 - `POST /api/volunteer/logout` — Revokes active token.
 
 ### B. Dashboard, Profile, Availability & Live GPS
