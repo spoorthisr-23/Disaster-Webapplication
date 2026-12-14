@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Symfony\Component\HttpFoundation\Response;
@@ -78,6 +79,17 @@ class WebController extends Controller
                 'trace' => $e->getTraceAsString(),
             ], 500);
         }
+    }
+
+    /**
+     * Render the Volunteer Password Reset HTML page opened from the email reset link.
+     */
+    public function showVolunteerResetPassword(Request $request): View
+    {
+        return view('auth.volunteer-reset-password', [
+            'token' => (string) $request->query('token', ''),
+            'email' => (string) $request->query('email', ''),
+        ]);
     }
 
     /**

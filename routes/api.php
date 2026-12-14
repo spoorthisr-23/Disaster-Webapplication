@@ -157,7 +157,7 @@ Route::prefix('volunteer')->group(function () {
     Route::post('/forgot-password', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'forgotPassword'])
         ->middleware(['limit.json:64', 'throttle:volunteer-password-reset']);
     Route::post('/reset-password', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'resetPassword'])
-        ->middleware(['limit.json:64', 'throttle:volunteer-auth']);
+        ->middleware(['limit.json:64', 'throttle:volunteer-reset-submit']);
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/logout', [\App\Http\Controllers\Api\VolunteerAuthController::class, 'logout']);

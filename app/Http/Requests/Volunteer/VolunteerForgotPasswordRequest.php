@@ -11,6 +11,17 @@ class VolunteerForgotPasswordRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $identifier = $this->input('identifier');
+        $email = $this->input('email');
+
+        $this->merge([
+            'identifier' => is_string($identifier) ? trim($identifier) : $identifier,
+            'email' => is_string($email) ? strtolower(trim($email)) : $email,
+        ]);
+    }
+
     public function rules(): array
     {
         return [

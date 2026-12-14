@@ -22,6 +22,15 @@ env:
   LOG_CHANNEL: "stderr"
   SESSION_DRIVER: "cookie"
   CACHE_STORE: "array"
+  MAIL_MAILER: "smtp"
+  MAIL_SCHEME: "smtp"
+  MAIL_HOST: "smtp.gmail.com"
+  MAIL_PORT: "587"
+  MAIL_USERNAME: "${MAIL_USERNAME}"
+  MAIL_PASSWORD: "${MAIL_PASSWORD}"
+  MAIL_FROM_ADDRESS: "${MAIL_FROM_ADDRESS}"
+  MAIL_FROM_NAME: "Disaster Relief Command"
+  MAIL_TIMEOUT: "10"
 
 jobs:
   - name: run-migrations-and-seeds

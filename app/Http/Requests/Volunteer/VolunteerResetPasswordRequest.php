@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Volunteer;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rules\Password;
 
 class VolunteerResetPasswordRequest extends FormRequest
 {
@@ -11,13 +12,23 @@ class VolunteerResetPasswordRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $email = $this->input('email');
+        $token = $this->input('token');
+
+        $this->merge([
+            'email' => is_string($email) ? strtolower(trim($email)) : $email,
+            'token' => is_string($token) ? trim($token) : $token,
+        ]);
+    }
+
     public function rules(): array
     {
         return [
-            'identifier' => ['required_without:email', 'nullable', 'string', 'max:255'],
-            'email' => ['required_without:identifier', 'nullable', 'string', 'max:255'],
-            'otp' => ['required', 'digits:6'],
-            'password' => ['required', 'string', 'min:8', 'max:128', 'confirmed'],
+            'token' => ['required', 'string', 'min:20', 'max:255'],
+            'email' => ['required', 'string', 'email', 'max:255'],
+            'password' => ['required', 'string', Password::min(8)->letters()->numbers(), 'max:128', 'confirmed'],
         ];
     }
 }

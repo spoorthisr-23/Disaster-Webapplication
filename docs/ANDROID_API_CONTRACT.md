@@ -47,8 +47,8 @@
 |---|---|---|---|---|---|
 | `POST` | `/api/volunteer/register` | None | `5/min` per IP+id | `64 KB` | Volunteer sign-up + Sanctum token |
 | `POST` | `/api/volunteer/login` | None | `5/min` per IP+id | `64 KB` | Login via Email / `volunteer_code` / `volunteer_id` |
-| `POST` | `/api/volunteer/forgot-password` | None | `3/10min` per IP+id | `64 KB` | Issue 6-digit OTP in `password_reset_tokens` |
-| `POST` | `/api/volunteer/reset-password` | None | `5/min` per IP+id | `64 KB` | Verify 6-digit OTP + reset password |
+| `POST` | `/api/volunteer/forgot-password` | None | `3/10min` per IP+id | `64 KB` | Send password reset email link via Password broker |
+| `POST` | `/api/volunteer/reset-password` | None | `5/10min` per IP+id | `64 KB` | Verify reset link token + update hashed password |
 | `POST` | `/api/volunteer/logout` | `Bearer` (`volunteer`) | Standard | — | Revoke active Sanctum token |
 | `GET` | `/api/volunteer/profile` | `Bearer` (`volunteer`) | Standard | — | Get authenticated volunteer profile |
 | `PUT` | `/api/volunteer/profile` | `Bearer` (`volunteer`) | Standard | `64 KB` | Update name, phone, skills, experience, area |
@@ -372,35 +372,37 @@ Android P2P messages (Bluetooth / Wi-Fi Direct / Google Nearby Connections) are 
 ```
 **Response JSON (`200 OK`):** Same `{ token, token_type, volunteer }` structure as registration.
 
-### 4.5 Forgot & Reset Password (`POST /api/volunteer/forgot-password` & `/reset-password`)
+### 4.5 Forgot & Reset Password (`POST /api/volunteer/forgot-password`, `GET /volunteer/reset-password`, & `POST /api/volunteer/reset-password`)
 **Forgot Password Request JSON:**
 ```json
 {
-  "identifier": "VOL-2026-0007"
+  "identifier": "VOL-2026-0007",
+  "email": null
 }
 ```
-**Forgot Password Response JSON (`200 OK`):**
+**Forgot Password Response JSON (`200 OK`, always generic):**
 ```json
 {
   "success": true,
-  "message": "If a matching volunteer account exists, a 6-digit password reset code has been issued.",
+  "message": "If a matching volunteer account exists, a password reset link has been sent to your registered email address.",
   "data": {
-    "expires_in_minutes": 15
+    "expires_in_minutes": 60
   },
   "errors": null
 }
 ```
-*(In `local`/`testing` environments using `log`/`array` mail driver, `data.debug_otp` is included for testing.)*
+- When a matching active volunteer exists, Laravel sends a single-use `GET /volunteer/reset-password?token=...&email=...` email link valid for **60 minutes** (tokens are stored hashed in `password_reset_tokens` and never exposed in API responses).
 
-**Reset Password Request JSON:**
+**Reset Password Request JSON (`POST /api/volunteer/reset-password`):**
 ```json
 {
-  "identifier": "VOL-2026-0007",
-  "otp": "482910",
+  "token": "64-char-reset-token",
+  "email": "volunteer@example.org",
   "password": "NewSecurePass#2026",
   "password_confirmation": "NewSecurePass#2026"
 }
 ```
+- Enforces `min:8` with letters and numbers (`max:128`, `confirmed`), invalidates the single-use token, and revokes all active Sanctum tokens (`401` on old tokens).
 **Reset Password Response JSON (`200 OK`):**
 ```json
 {

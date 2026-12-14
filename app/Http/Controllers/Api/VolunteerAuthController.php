@@ -21,11 +21,11 @@ use App\Services\VolunteerVerificationService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 
 class VolunteerAuthController extends Controller
 {
@@ -118,93 +118,80 @@ class VolunteerAuthController extends Controller
     }
 
     /**
-     * Generate a 6-digit password reset OTP backed by password_reset_tokens.
+     * Send a secure password reset email link backed by Laravel's Password broker & password_reset_tokens.
      */
     public function forgotPassword(VolunteerForgotPasswordRequest $request): JsonResponse
     {
         $identifier = trim((string) ($request->input('identifier') ?? $request->input('email')));
         $user = $this->findVolunteerAccountByIdentifier($identifier);
-        $debugOtp = null;
 
-        if ($user && ($user->isVolunteer() || $user->volunteer)) {
-            $otp = (string) random_int(100000, 999999);
-
-            DB::table('password_reset_tokens')->updateOrInsert(
-                ['email' => $user->email],
-                [
-                    'token' => Hash::make($otp),
-                    'created_at' => now(),
-                ]
-            );
-
+        if ($user && ($user->isVolunteer() || $user->volunteer) && $user->is_active !== false) {
             try {
-                Mail::raw(
-                    "Your Disaster Management volunteer password reset code is: {$otp}. It expires in 15 minutes.",
-                    function ($message) use ($user) {
-                        $message->to($user->email)
-                            ->subject('Volunteer Password Reset Code');
-                    }
-                );
+                Password::broker()->sendResetLink(['email' => $user->email]);
             } catch (\Throwable $e) {
-                Log::warning('Volunteer password reset mail dispatch failed.', [
+                Log::warning('Volunteer password reset link email dispatch failed.', [
                     'user_id' => $user->id,
                     'error' => $e->getMessage(),
                 ]);
             }
-
-            if (app()->environment(['local', 'testing']) && in_array(config('mail.default'), ['log', 'array'], true)) {
-                $debugOtp = $otp;
-            }
         }
 
-        $payload = ['expires_in_minutes' => 15];
-        if ($debugOtp !== null) {
-            $payload['debug_otp'] = $debugOtp;
-        }
+        $expireMinutes = (int) config('auth.passwords.' . config('auth.defaults.passwords', 'users') . '.expire', 60);
 
         return $this->successResponse(
-            $payload,
-            'If a matching volunteer account exists, a 6-digit password reset code has been issued.'
+            ['expires_in_minutes' => $expireMinutes],
+            'If a matching volunteer account exists, a password reset link has been sent to your registered email address.'
         );
     }
 
     /**
-     * Verify a 6-digit reset OTP and update the volunteer password.
+     * Verify a single-use password reset link token, update the hashed password, and revoke active Sanctum tokens.
      */
     public function resetPassword(VolunteerResetPasswordRequest $request): JsonResponse
     {
-        $identifier = trim((string) ($request->input('identifier') ?? $request->input('email')));
-        $user = $this->findVolunteerAccountByIdentifier($identifier);
+        $email = strtolower(trim((string) $request->input('email')));
+        $user = User::with('volunteer')
+            ->whereRaw('LOWER(email) = ?', [$email])
+            ->first();
 
-        if (!$user) {
-            return $this->errorResponse('Invalid or expired password reset code.', 422, [
-                'otp' => ['Invalid or expired password reset code.'],
+        if (!$user || (!$user->isVolunteer() && !$user->volunteer) || $user->is_active === false) {
+            return $this->errorResponse('This password reset link is invalid or has expired.', 422, [
+                'token' => ['This password reset link is invalid or has expired.'],
             ]);
         }
 
-        $record = DB::table('password_reset_tokens')->where('email', $user->email)->first();
-        if (!$record || !Hash::check((string) $request->input('otp'), (string) $record->token)) {
-            return $this->errorResponse('Invalid or expired password reset code.', 422, [
-                'otp' => ['Invalid or expired password reset code.'],
-            ]);
+        $credentials = [
+            'email' => $user->email,
+            'token' => (string) $request->input('token'),
+            'password' => (string) $request->input('password'),
+            'password_confirmation' => (string) $request->input('password_confirmation'),
+        ];
+
+        $status = Password::broker()->reset(
+            $credentials,
+            function (User $resetUser, #[\SensitiveParameter] string $password): void {
+                DB::transaction(function () use ($resetUser, $password) {
+                    $resetUser->forceFill([
+                        'password' => Hash::make($password),
+                        'remember_token' => Str::random(60),
+                    ])->save();
+
+                    $resetUser->tokens()->delete();
+                });
+            }
+        );
+
+        if ($status === Password::PASSWORD_RESET) {
+            return $this->successResponse(null, 'Password has been reset successfully. Please log in again.');
         }
 
-        $createdAt = $record->created_at ? Carbon::parse($record->created_at) : null;
-        if (!$createdAt || $createdAt->lt(now()->subMinutes(15))) {
-            DB::table('password_reset_tokens')->where('email', $user->email)->delete();
-
-            return $this->errorResponse('Password reset code has expired.', 422, [
-                'otp' => ['Password reset code has expired.'],
-            ]);
+        if ($status === Password::RESET_THROTTLED) {
+            return $this->errorResponse('Too many password reset attempts. Please try again shortly.', 429);
         }
 
-        DB::transaction(function () use ($user, $request) {
-            $user->update(['password' => $request->input('password')]);
-            DB::table('password_reset_tokens')->where('email', $user->email)->delete();
-            $user->tokens()->delete();
-        });
-
-        return $this->successResponse(null, 'Password has been reset successfully. Please log in again.');
+        return $this->errorResponse('This password reset link is invalid or has expired.', 422, [
+            'token' => ['This password reset link is invalid or has expired.'],
+        ]);
     }
 
     /**

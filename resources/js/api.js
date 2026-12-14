@@ -21,7 +21,20 @@ async function request(endpoint, options = {}) {
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       const errorMsg = data?.message || `Request failed with status ${res.status}`;
-      throw new Error(errorMsg);
+      const error = new Error(errorMsg);
+      error.status = res.status;
+      if (
+        res.status === 401 &&
+        token &&
+        typeof window !== 'undefined' &&
+        !endpoint.startsWith('/login') &&
+        !endpoint.startsWith('/logout')
+      ) {
+        localStorage.removeItem('auth_token');
+        localStorage.removeItem('auth_user');
+        window.dispatchEvent(new CustomEvent('auth:unauthorized'));
+      }
+      throw error;
     }
     return data;
   } catch (err) {
