@@ -1562,14 +1562,17 @@ class OrganizationController extends Controller
         $org = $this->resolveOrganization($request);
         $orgId = (int) $org->id;
 
-        $requests = EmergencyRequest::with(['shelter', 'assignedVolunteer', 'assignments.volunteer', 'assignments.assignedByUser'])
+        /** @var \Illuminate\Database\Eloquent\Collection<int, EmergencyRequest> $sosRecords */
+        $sosRecords = EmergencyRequest::with(['shelter', 'assignedVolunteer', 'assignments.volunteer', 'assignments.assignedByUser'])
             ->where(function ($q) use ($orgId) {
                 $q->where('organization_id', $orgId)
                     ->orWhereHas('shelter', fn ($sq) => $sq->where('organization_id', $orgId));
             })
             ->whereNotIn('request_type', ['shelter_expansion', 'new_shelter_request'])
             ->orderByDesc('id')
-            ->get()
+            ->get();
+
+        $requests = $sosRecords
             ->map(fn (EmergencyRequest $r) => $this->formatOrgSosPayload($r, $dispatchService))
             ->values();
 
@@ -1615,6 +1618,7 @@ class OrganizationController extends Controller
                     : $alertService->transitionStatus($sos, $targetStatus, (int) $actor->id, $note ?? "Status updated to {$targetStatus} by Organization Admin ({$org->name}).");
 
                 if (in_array($targetStatus, ['cancelled', 'rejected', 'resolved'], true)) {
+                    /** @var \Illuminate\Database\Eloquent\Collection<int, VolunteerAssignment> $activeAssignments */
                     $activeAssignments = VolunteerAssignment::with('volunteer')
                         ->where('emergency_request_id', $sos->id)
                         ->where('assignment_type', 'emergency_request')
@@ -1623,6 +1627,7 @@ class OrganizationController extends Controller
                         ->get();
 
                     foreach ($activeAssignments as $assignment) {
+                        /** @var VolunteerAssignment $assignment */
                         if ($targetStatus === 'resolved') {
                             $reservationService->commitForAssignment($assignment, $actor, "SOS {$sos->request_number} marked resolved by Organization Admin");
                             $assignment->update([
