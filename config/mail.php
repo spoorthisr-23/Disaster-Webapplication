@@ -37,6 +37,14 @@ return [
 
     'mailers' => [
 
+        'wasmer' => [
+            'transport' => 'wasmer',
+            'endpoint' => env('SENDMAIL_API_URL', 'https://registry.wasmer.io/api/v1/mail'),
+            'token' => env('SENDMAIL_API_TOKEN'),
+            'sender' => env('SENDMAIL_API_SENDER'),
+            'timeout' => (int) env('MAIL_TIMEOUT', 15),
+        ],
+
         'smtp' => [
             'transport' => 'smtp',
             'scheme' => env('MAIL_SCHEME'),
@@ -111,7 +119,18 @@ return [
     */
 
     'from' => [
-        'address' => env('MAIL_FROM_ADDRESS', 'hello@example.com'),
+        'address' => (static function (): string {
+            foreach ([env('MAIL_FROM_ADDRESS'), env('SENDMAIL_API_SENDER')] as $candidate) {
+                if (is_string($candidate)) {
+                    $trimmed = trim($candidate);
+                    if ($trimmed !== '' && ! str_starts_with($trimmed, '${')) {
+                        return $trimmed;
+                    }
+                }
+            }
+
+            return 'hello@example.com';
+        })(),
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 

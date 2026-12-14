@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Mail\WasmerMailTransport;
 use App\Models\Shelter;
 use App\Models\SupplyRequest;
 use App\Models\User;
@@ -22,6 +23,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
@@ -49,6 +51,15 @@ class AppServiceProvider extends ServiceProvider
     {
         Gate::policy(SupplyRequest::class, SupplyRequestPolicy::class);
         Gate::policy(Shelter::class, ShelterPolicy::class);
+
+        Mail::extend('wasmer', function (array $config = []) {
+            return new WasmerMailTransport(
+                url: (string) ($config['endpoint'] ?? env('SENDMAIL_API_URL', 'https://registry.wasmer.io/api/v1/mail')),
+                token: (string) ($config['token'] ?? env('SENDMAIL_API_TOKEN', '')),
+                sender: (string) ($config['sender'] ?? env('SENDMAIL_API_SENDER', '')),
+                timeout: (int) ($config['timeout'] ?? env('MAIL_TIMEOUT', 15)),
+            );
+        });
 
         RateLimiter::for('public-sos', function (Request $request) {
             return [
