@@ -7,6 +7,7 @@ import { NearbyVolunteerBadges } from '../shared/NearbyVolunteerBadges';
 import {
   AlertTriangle,
   CheckCircle2,
+  History,
   LifeBuoy,
   MapPin,
   Navigation,
@@ -30,6 +31,7 @@ const SOS_ALLOWED_TRANSITIONS = {
 };
 
 const TERMINAL_STATUSES = ['resolved', 'fulfilled', 'completed', 'rejected', 'cancelled'];
+const ACTIVE_RESCUE_STATUSES = ['assigned', 'accepted', 'in_progress'];
 
 function hasValidCoords(lat, lng) {
   if (lat === null || lat === undefined || lng === null || lng === undefined) return false;
@@ -151,7 +153,14 @@ export function OrgSosRescueSection({ onUpdated }) {
     return sosRequests.find((s) => s.id === selectedSosId) || visibleSos[0] || sosRequests[0] || null;
   }, [selectedSosId, sosRequests, visibleSos]);
 
-  const activeNearby = selectedSos ? nearbyBySos[selectedSos.id] : null;
+  const isSelectedTerminal = selectedSos
+    ? Boolean(
+        selectedSos.is_terminal ||
+          selectedSos.is_resolved ||
+          TERMINAL_STATUSES.includes(String(selectedSos.status || '').toLowerCase())
+      )
+    : false;
+  const activeNearby = selectedSos && !isSelectedTerminal ? nearbyBySos[selectedSos.id] : null;
   const activeSearchRadiusKm = activeNearby?.data?.criteria?.search_radius_km ?? null;
 
   const mapPoints = useMemo(() => {
@@ -233,6 +242,9 @@ export function OrgSosRescueSection({ onUpdated }) {
       setSuccess(res.message || `SOS ${sos.tracking_code} updated to ${targetStatus}.`);
       setNoteDraftBySos((prev) => ({ ...prev, [sos.id]: '' }));
       setStatusDraftBySos((prev) => ({ ...prev, [sos.id]: '' }));
+      if (TERMINAL_STATUSES.includes(String(targetStatus).toLowerCase())) {
+        setNearbyBySos((prev) => ({ ...prev, [sos.id]: { ...(prev[sos.id] || {}), open: false } }));
+      }
       await loadSos(false);
       if (onUpdated) onUpdated();
     } catch (err) {
@@ -418,10 +430,20 @@ export function OrgSosRescueSection({ onUpdated }) {
             {visibleSos.map((sos) => {
               const reqCats = sos.assistance_fulfillment?.required_categories || [];
               const remainingCats = sos.assistance_fulfillment?.remaining_to_assign || [];
-              const activeTeam = sos.assigned_volunteers || [];
+              const currentStatus = String(sos.status || 'pending').toLowerCase();
+              const isTerminalSos = Boolean(
+                sos.is_terminal || sos.is_resolved || TERMINAL_STATUSES.includes(currentStatus)
+              );
+              const activeTeam = isTerminalSos
+                ? []
+                : (Array.isArray(sos.assigned_volunteers)
+                    ? sos.assigned_volunteers.filter((tm) =>
+                        ACTIVE_RESCUE_STATUSES.includes(String(tm?.status || 'assigned').toLowerCase())
+                      )
+                    : []);
+              const assignmentHistory = Array.isArray(sos.assignment_history) ? sos.assignment_history : [];
               const nearbyState = nearbyBySos[sos.id];
               const criteria = nearbyState?.data?.criteria;
-              const currentStatus = String(sos.status || 'pending').toLowerCase();
               const allowedNext = SOS_ALLOWED_TRANSITIONS[currentStatus] || [];
               const selectedNext = statusDraftBySos[sos.id] || allowedNext[0] || '';
               const isSelectedCard = selectedSos?.id === sos.id;
@@ -448,17 +470,19 @@ export function OrgSosRescueSection({ onUpdated }) {
                         </span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleFindNearby(sos.id);
-                      }}
-                      disabled={!hasValidCoords(sos.latitude, sos.longitude)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white font-semibold cursor-pointer"
-                    >
-                      <Navigation className="w-3.5 h-3.5" /> Find Nearby Volunteers &amp; ETA
-                    </button>
+                    {!isTerminalSos && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleFindNearby(sos.id);
+                        }}
+                        disabled={!hasValidCoords(sos.latitude, sos.longitude)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white font-semibold cursor-pointer"
+                      >
+                        <Navigation className="w-3.5 h-3.5" /> Find Nearby Volunteers &amp; ETA
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#5B6475]">
@@ -474,16 +498,58 @@ export function OrgSosRescueSection({ onUpdated }) {
                     <span><strong>Needs:</strong> {reqCats.join(', ') || 'General'}</span>
                   </div>
 
-                  {activeTeam.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {activeTeam.map((tm) => (
-                        <span key={tm.assignment_id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[11px] text-blue-900 font-semibold">
-                          <Users className="w-3 h-3" />
-                          {tm.volunteer_code} · {tm.name}
-                          {tm.assistance_category ? ` [${tm.assistance_category}]` : ''}
-                          <StatusBadge status={tm.status} />
-                        </span>
-                      ))}
+                  {activeTeam.length > 0 ? (
+                    <div className="space-y-1">
+                      <span className="text-[11px] font-bold text-[#172033]">
+                        Assigned Responders ({activeTeam.length})
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {activeTeam.map((tm) => (
+                          <span key={tm.assignment_id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[11px] text-blue-900 font-semibold">
+                            <Users className="w-3 h-3" />
+                            {tm.volunteer_code} · {tm.name}
+                            {tm.assistance_category ? ` [${tm.assistance_category}]` : ''}
+                            <StatusBadge status={tm.status} />
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-[#5B6475] flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#172033]">No active responders</span>
+                      <span>
+                        {isTerminalSos
+                          ? 'Rescue operation closed — historical assignments preserved below.'
+                          : 'No volunteer is currently assigned to this SOS.'}
+                      </span>
+                    </div>
+                  )}
+
+                  {assignmentHistory.length > 0 && (
+                    <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1 text-[11px]">
+                      <div className="flex items-center gap-1.5 font-bold text-[#172033]">
+                        <History className="w-3.5 h-3.5 text-slate-600" />
+                        <span>Assignment History ({assignmentHistory.length})</span>
+                      </div>
+                      <div className="space-y-1">
+                        {assignmentHistory.map((hist) => (
+                          <div key={hist.id} className="flex flex-wrap items-center justify-between gap-2 text-[#5B6475]">
+                            <span>
+                              <strong className="text-[#172033]">
+                                {hist.volunteer_name || `#${hist.volunteer_id}`}
+                                {hist.volunteer_code ? ` (${hist.volunteer_code})` : ''}
+                              </strong>
+                              {hist.assistance_category ? ` [${hist.assistance_category}]` : ''}
+                              {hist.notes ? ` — ${hist.notes}` : ''}
+                              {hist.rejection_reason ? ` (Rejected: ${hist.rejection_reason})` : ''}
+                            </span>
+                            <span className="flex items-center gap-1.5">
+                              <StatusBadge status={hist.status} />
+                              <span>{hist.completed_at ? new Date(hist.completed_at).toLocaleString() : (hist.assigned_at ? new Date(hist.assigned_at).toLocaleString() : '—')}</span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   )}
 
@@ -524,7 +590,7 @@ export function OrgSosRescueSection({ onUpdated }) {
                     </div>
                   )}
 
-                  {nearbyState?.open && (
+                  {!isTerminalSos && nearbyState?.open && (
                     <div
                       onClick={(e) => e.stopPropagation()}
                       className="mt-2 p-3 rounded-xl bg-slate-50 border border-[#D8DEE8] space-y-2.5"

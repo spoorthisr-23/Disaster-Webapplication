@@ -42,6 +42,35 @@ export function CampVolunteerDetailPanel({
         </button>
       </div>
 
+      {rankedVolunteer && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-xl bg-blue-50/70 border border-blue-100 text-[11px]">
+          <div>
+            <span className="font-semibold text-[#172033] block">Road Travel Time</span>
+            <span className="font-bold text-blue-800">
+              {rankedVolunteer.road_travel_time_minutes !== null && rankedVolunteer.road_travel_time_minutes !== undefined
+                ? `${rankedVolunteer.road_travel_time_minutes} min (${rankedVolunteer.road_distance_km} km)`
+                : 'Unavailable'}
+            </span>
+          </div>
+          <div>
+            <span className="font-semibold text-[#172033] block">Resource Collection Time</span>
+            <span className="font-bold text-indigo-800">
+              {rankedVolunteer.resource_collection_time_minutes !== null && rankedVolunteer.resource_collection_time_minutes !== undefined
+                ? `${rankedVolunteer.resource_collection_time_minutes} min (${rankedVolunteer.collection_route_status})`
+                : 'Unavailable'}
+            </span>
+          </div>
+          <div>
+            <span className="font-semibold text-[#172033] block">Total Estimated Delivery Time</span>
+            <span className="font-bold text-[#172033]">
+              {rankedVolunteer.total_estimated_delivery_time_minutes !== null && rankedVolunteer.total_estimated_delivery_time_minutes !== undefined
+                ? `${rankedVolunteer.total_estimated_delivery_time_minutes} min (Rank #${rankedVolunteer.recommendation_rank ?? '—'})`
+                : 'Estimate Unavailable'}
+            </span>
+          </div>
+        </div>
+      )}
+
       {detailState.loading ? (
         <p className="text-[11px] text-[#5B6475]">Loading volunteer profile and assignment history...</p>
       ) : detailState.error ? (
@@ -79,35 +108,6 @@ export function CampVolunteerDetailPanel({
               )}
             </div>
           </div>
-
-          {rankedVolunteer && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-xl bg-blue-50/70 border border-blue-100 text-[11px]">
-              <div>
-                <span className="font-semibold text-[#172033] block">Road Travel Time</span>
-                <span className="font-bold text-blue-800">
-                  {rankedVolunteer.road_travel_time_minutes !== null && rankedVolunteer.road_travel_time_minutes !== undefined
-                    ? `${rankedVolunteer.road_travel_time_minutes} min (${rankedVolunteer.road_distance_km} km)`
-                    : 'Unavailable'}
-                </span>
-              </div>
-              <div>
-                <span className="font-semibold text-[#172033] block">Resource Collection Time</span>
-                <span className="font-bold text-indigo-800">
-                  {rankedVolunteer.resource_collection_time_minutes !== null && rankedVolunteer.resource_collection_time_minutes !== undefined
-                    ? `${rankedVolunteer.resource_collection_time_minutes} min (${rankedVolunteer.collection_route_status})`
-                    : 'Unavailable'}
-                </span>
-              </div>
-              <div>
-                <span className="font-semibold text-[#172033] block">Total Estimated Delivery Time</span>
-                <span className="font-bold text-[#172033]">
-                  {rankedVolunteer.total_estimated_delivery_time_minutes !== null && rankedVolunteer.total_estimated_delivery_time_minutes !== undefined
-                    ? `${rankedVolunteer.total_estimated_delivery_time_minutes} min (Rank #${rankedVolunteer.recommendation_rank ?? '—'})`
-                    : 'Estimate Unavailable'}
-                </span>
-              </div>
-            </div>
-          )}
 
           <div className="space-y-1.5">
             <div className="flex items-center gap-1.5 font-semibold text-[#172033] text-[11px]">

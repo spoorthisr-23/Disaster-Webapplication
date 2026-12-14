@@ -1643,7 +1643,7 @@ class OrganizationController extends Controller
         $org = $this->resolveOrganization($request);
         $orgId = (int) $org->id;
 
-        $requests = EmergencyRequest::with(['shelter', 'assignedVolunteer', 'assignments.volunteer'])
+        $requests = EmergencyRequest::with(['shelter', 'assignedVolunteer', 'assignments.volunteer', 'assignments.assignedByUser'])
             ->where(function ($q) use ($orgId) {
                 $q->where('organization_id', $orgId)
                     ->orWhereHas('shelter', fn ($sq) => $sq->where('organization_id', $orgId));
@@ -1736,7 +1736,7 @@ class OrganizationController extends Controller
                     }
                 }
 
-                return $result->fresh(['shelter', 'assignedVolunteer', 'assignments.volunteer']);
+                return $result->fresh(['shelter', 'assignedVolunteer', 'assignments.volunteer', 'assignments.assignedByUser']);
             });
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
@@ -1755,6 +1755,18 @@ class OrganizationController extends Controller
      */
     private function formatOrgSosPayload(EmergencyRequest $r, VolunteerDispatchService $dispatchService): array
     {
+        $normalizedStatus = strtolower(trim((string) $r->status));
+        $isTerminal = in_array($normalizedStatus, ['resolved', 'fulfilled', 'completed', 'rejected', 'cancelled'], true);
+        $isResolved = in_array($normalizedStatus, ['resolved', 'fulfilled', 'completed'], true);
+
+        $emergencyAssignments = $r->assignments
+            ->where('assignment_type', 'emergency_request')
+            ->sortByDesc('id');
+
+        $activeAssignments = ! $isTerminal
+            ? $emergencyAssignments->whereIn('status', ['assigned', 'accepted', 'in_progress'])
+            : collect();
+
         return [
             'id' => $r->id,
             'tracking_code' => $r->request_number,
@@ -1768,13 +1780,13 @@ class OrganizationController extends Controller
             'people_affected' => (int) ($r->people_affected ?? 1),
             'priority' => $r->priority,
             'status' => $r->status,
+            'is_terminal' => $isTerminal,
+            'is_resolved' => $isResolved,
             'required_resources' => $r->required_resources ?? [],
             'shelter_id' => $r->shelter_id,
             'camp_name' => $r->shelter?->shelter_name,
             'camp_code' => $r->shelter?->simulation_code,
-            'assigned_volunteers' => $r->assignments
-                ->where('assignment_type', 'emergency_request')
-                ->whereIn('status', ['assigned', 'accepted', 'in_progress', 'completed'])
+            'assigned_volunteers' => $activeAssignments
                 ->map(fn ($a) => [
                     'assignment_id' => $a->id,
                     'volunteer_id' => $a->volunteer_id,
@@ -1782,6 +1794,22 @@ class OrganizationController extends Controller
                     'name' => $a->volunteer?->name,
                     'assistance_category' => $a->assistance_category,
                     'status' => $a->status,
+                ])->values()->all(),
+            'assignment_history' => $emergencyAssignments
+                ->map(fn ($a) => [
+                    'id' => $a->id,
+                    'volunteer_id' => $a->volunteer_id,
+                    'volunteer_code' => $a->volunteer?->volunteer_code ?? ('VOL-' . $a->volunteer_id),
+                    'volunteer_name' => $a->volunteer?->name,
+                    'volunteer_phone' => $a->volunteer?->phone,
+                    'assistance_category' => $a->assistance_category,
+                    'status' => $a->status,
+                    'notes' => $a->notes,
+                    'rejection_reason' => $a->rejection_reason,
+                    'assigned_by_name' => $a->assignedByUser?->name,
+                    'assigned_at' => $a->assigned_at?->toIso8601String(),
+                    'responded_at' => $a->responded_at?->toIso8601String(),
+                    'completed_at' => $a->completed_at?->toIso8601String(),
                 ])->values()->all(),
             'assistance_fulfillment' => $dispatchService->computeAssistanceFulfillment($r),
             'created_at' => $r->created_at?->toIso8601String(),

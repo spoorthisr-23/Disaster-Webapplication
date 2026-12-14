@@ -865,7 +865,7 @@ class CampAdminController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        $updated->load(['disasterEvent', 'shelter', 'statusHistories']);
+        $updated->load(['disasterEvent', 'shelter', 'statusHistories', 'assignedVolunteer', 'assignments.volunteer', 'assignments.assignedByUser']);
 
         return response()->json([
             'message' => 'SOS request status updated.',
@@ -1171,6 +1171,12 @@ class CampAdminController extends Controller
         }
 
         $sos = EmergencyRequest::findOrFail($reqId);
+        $sosStatus = strtolower(trim((string) $sos->status));
+        if (in_array($sosStatus, ['resolved', 'fulfilled', 'completed', 'rejected', 'cancelled'], true)) {
+            return response()->json([
+                'message' => "Cannot recommend a camp for a {$sosStatus} SOS request.",
+            ], 422);
+        }
         $distanceKm = null;
         if ($this->hasValidCoords($camp->latitude, $camp->longitude) && $this->hasValidCoords($sos->latitude, $sos->longitude)) {
             $distanceKm = GeoDistance::haversineKm(
@@ -1266,6 +1272,23 @@ class CampAdminController extends Controller
         }
 
         $normalizedStatus = strtolower((string) $r->status);
+        $isTerminal = in_array($normalizedStatus, ['resolved', 'fulfilled', 'completed', 'rejected', 'cancelled'], true);
+        $isResolved = in_array($normalizedStatus, ['resolved', 'fulfilled', 'completed'], true);
+
+        $activeAssignments = $r->relationLoaded('assignments')
+            ? $r->assignments
+                ->where('assignment_type', 'emergency_request')
+                ->whereIn('status', ['assigned', 'accepted', 'in_progress'])
+                ->values()
+            : collect();
+
+        $hasAnyEmergencyAssignment = $r->relationLoaded('assignments')
+            && $r->assignments->where('assignment_type', 'emergency_request')->isNotEmpty();
+
+        $showLegacyAssignedVolunteer = ! $isTerminal
+            && $r->relationLoaded('assignedVolunteer')
+            && $r->assignedVolunteer
+            && ($activeAssignments->isNotEmpty() || ! $hasAnyEmergencyAssignment);
 
         $associatedShelter = $r->shelter ?? $camp;
 
@@ -1295,6 +1318,8 @@ class CampAdminController extends Controller
             'severity' => $r->priority,
             'people_affected' => (int) ($r->people_affected ?? 1),
             'status' => $r->status,
+            'is_terminal' => $isTerminal,
+            'is_resolved' => $isResolved,
             'allowed_next_statuses' => EmergencyAlertService::ALLOWED_TRANSITIONS[$normalizedStatus] ?? [],
             'source' => $r->source ?? 'web',
             'shelter_id' => $r->shelter_id,
@@ -1305,28 +1330,25 @@ class CampAdminController extends Controller
             'updated_at' => $r->updated_at?->toIso8601String(),
             'cancelled_at' => $r->cancelled_at?->toIso8601String(),
             'cancellation_reason' => $r->cancellation_reason,
-            'assigned_volunteer_id' => $r->assigned_volunteer_id,
-            'assigned_volunteer' => $r->relationLoaded('assignedVolunteer') && $r->assignedVolunteer ? [
+            'assigned_volunteer_id' => $isTerminal ? null : $r->assigned_volunteer_id,
+            'assigned_volunteer' => $showLegacyAssignedVolunteer ? [
                 'volunteer_id' => $r->assignedVolunteer->volunteer_id,
                 'volunteer_code' => $r->assignedVolunteer->volunteer_code ?? ('VOL-' . $r->assignedVolunteer->volunteer_id),
                 'name' => $r->assignedVolunteer->name,
                 'phone' => $r->assignedVolunteer->phone,
                 'skills' => $r->assignedVolunteer->skills,
             ] : null,
-            'assigned_volunteers' => $r->relationLoaded('assignments')
-                ? $r->assignments
-                    ->where('assignment_type', 'emergency_request')
-                    ->whereIn('status', ['assigned', 'accepted', 'in_progress', 'completed'])
-                    ->map(fn ($a) => [
-                        'assignment_id' => $a->id,
-                        'volunteer_id' => $a->volunteer_id,
-                        'volunteer_code' => $a->volunteer?->volunteer_code ?? ('VOL-' . $a->volunteer_id),
-                        'name' => $a->volunteer?->name,
-                        'phone' => $a->volunteer?->phone,
-                        'skills' => $a->volunteer?->skills,
-                        'assistance_category' => $a->assistance_category,
-                        'status' => $a->status,
-                    ])->values()->all()
+            'assigned_volunteers' => ! $isTerminal
+                ? $activeAssignments->map(fn ($a) => [
+                    'assignment_id' => $a->id,
+                    'volunteer_id' => $a->volunteer_id,
+                    'volunteer_code' => $a->volunteer?->volunteer_code ?? ('VOL-' . $a->volunteer_id),
+                    'name' => $a->volunteer?->name,
+                    'phone' => $a->volunteer?->phone,
+                    'skills' => $a->volunteer?->skills,
+                    'assistance_category' => $a->assistance_category,
+                    'status' => $a->status,
+                ])->values()->all()
                 : [],
             'assistance_fulfillment' => app(VolunteerDispatchService::class)->computeAssistanceFulfillment($r),
             'assignment_history' => $r->relationLoaded('assignments')

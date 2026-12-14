@@ -55,6 +55,11 @@ class NearbyVolunteerService
      */
     public function findNearbyForSos(EmergencyRequest $sos, User $actor, array $options = []): array
     {
+        $sosStatus = strtolower(trim((string) $sos->status));
+        if (in_array($sosStatus, ['resolved', 'fulfilled', 'completed', 'rejected', 'cancelled'], true)) {
+            throw new \InvalidArgumentException("Cannot search or recommend volunteers for a {$sosStatus} SOS request.");
+        }
+
         if (! $this->hasValidCoords($sos->latitude, $sos->longitude)) {
             throw new \InvalidArgumentException('This emergency SOS request does not have valid GPS coordinates.');
         }

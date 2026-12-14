@@ -6,7 +6,7 @@ package: .
 env:
   APP_NAME: "DisasterRelief"
   APP_ENV: "production"
-  APP_DEBUG: "true"
+  APP_DEBUG: "false"
   APP_KEY: "base64:mSAV+hR8FXG+hYkCfGcT5VIM6ARjHYdzmomJvg0XPtA="
   APP_URL: "https://webapp.wasmer.app"
   API_VERSION: "1.0.0"
@@ -34,3 +34,4 @@ jobs:
           - "migrate"
           - "--force"
           - "--seed"
+app_id: da_KAmI3tXUmJPa

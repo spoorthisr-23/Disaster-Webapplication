@@ -181,7 +181,7 @@ class AppServiceProvider extends ServiceProvider
                 return true;
             }
 
-            if (filter_var(env('OPENAPI_DOCS_ENABLED', false), FILTER_VALIDATE_BOOL)) {
+            if (filter_var(config('scramble.docs_enabled', false), FILTER_VALIDATE_BOOL)) {
                 return true;
             }
 

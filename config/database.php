@@ -17,6 +17,7 @@ $resolvedMysqlSslCa = ($configuredSslCa && file_exists($configuredSslCa))
     ? $configuredSslCa
     : ($useMysqlSsl && file_exists(base_path('config/cacert.pem')) ? base_path('config/cacert.pem') : null);
 $mysqlSslOptions = extension_loaded('pdo_mysql') ? array_filter([
+    PDO::ATTR_TIMEOUT => max(1, (int) env('DB_CONNECT_TIMEOUT', 10)),
     $mysqlSslCaAttr => $resolvedMysqlSslCa,
     $mysqlSslVerifyAttr => $resolvedMysqlSslCa ? env('MYSQL_ATTR_SSL_VERIFY', false) : null,
 ], fn($val) => $val !== null) : [];

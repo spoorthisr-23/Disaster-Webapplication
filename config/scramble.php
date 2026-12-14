@@ -70,6 +70,8 @@ return [
         'enabled' => env('SCRAMBLE_DEV_TOOLS', env('APP_DEBUG', false)),
     ],
 
+    'docs_enabled' => env('OPENAPI_DOCS_ENABLED', false),
+
     'renderer' => 'elements',
 
     'renderers' => [

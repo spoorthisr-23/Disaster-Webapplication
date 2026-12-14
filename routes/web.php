@@ -1,60 +1,17 @@
 <?php
 
-use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\File;
+use App\Http\Controllers\WebController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    $indexPath = public_path('index.html');
-    if (File::exists($indexPath)) {
-        return response()->file($indexPath);
-    }
-    return view('welcome');
-});
+Route::get('/', [WebController::class, 'spa']);
 
 // Web Login View for Admins and Organizations (serves compiled React LoginView or Blade fallback)
-Route::get('/login', function () {
-    $indexPath = public_path('index.html');
-    if (File::exists($indexPath)) {
-        return response()->file($indexPath);
-    }
-    return view('auth.login');
-})->name('login');
+Route::get('/login', [WebController::class, 'login'])->name('login');
 
 // Interactive Blade Security Demonstration (XSS & CSRF for panel presentation)
-Route::get('/security-demo', function () {
-    return view('security-demo');
-});
+Route::get('/security-demo', [WebController::class, 'securityDemo']);
+Route::post('/security-demo/csrf-test', [WebController::class, 'securityDemoCsrf']);
 
-Route::post('/security-demo/csrf-test', function () {
-    return redirect('/security-demo')->with('csrf_success', 'Secret session token validated successfully! Request was processed.');
-});
+Route::get('/migrate-setup', [WebController::class, 'migrateSetup']);
 
-Route::get('/migrate-setup', function () {
-    try {
-        Artisan::call('migrate:fresh', [
-            '--force' => true,
-            '--seed' => true,
-        ]);
-        $output = Artisan::output();
-
-        return response()->json([
-            'status' => 'success',
-            'output' => $output,
-        ]);
-    } catch (\Throwable $e) {
-        return response()->json([
-            'status' => 'error',
-            'message' => $e->getMessage(),
-            'trace' => $e->getTraceAsString(),
-        ], 500);
-    }
-});
-
-Route::fallback(function () {
-    $indexPath = public_path('index.html');
-    if (File::exists($indexPath)) {
-        return response()->file($indexPath);
-    }
-    return response()->json(['message' => 'Not Found'], 404);
-});
+Route::fallback([WebController::class, 'fallback']);
