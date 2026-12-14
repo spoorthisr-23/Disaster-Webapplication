@@ -6,8 +6,11 @@ use App\Models\User;
 use App\Models\Volunteer;
 use App\Notifications\VolunteerResetPasswordNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -217,5 +220,72 @@ class VolunteerPasswordResetLinkTest extends TestCase
             'password' => 'FreshPass#999',
             'password_confirmation' => 'FreshPass#999',
         ])->assertStatus(429);
+    }
+
+    public function test_wasmer_mail_transport_dispatches_password_reset_email_over_sendmail_api(): void
+    {
+        config([
+            'mail.default' => 'wasmer',
+            'mail.mailers.wasmer.endpoint' => 'https://registry.wasmer.io/api/v1/mail',
+            'mail.mailers.wasmer.token' => 'wap_test_sendmail_token',
+            'mail.mailers.wasmer.sender' => 'da_test@spoorhisr-tech.mail.wasmer.app',
+            'mail.from.address' => 'da_test@spoorhisr-tech.mail.wasmer.app',
+            'mail.from.name' => 'Disaster Relief Command',
+        ]);
+        Mail::purge('wasmer');
+
+        Http::fake([
+            'https://registry.wasmer.io/api/v1/mail*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->registerVolunteer('wasmer.mail@example.org');
+
+        $this->postJson('/api/volunteer/forgot-password', [
+            'identifier' => 'wasmer.mail@example.org',
+            'email' => 'wasmer.mail@example.org',
+        ])->assertStatus(200)->assertJsonPath('success', true);
+
+        Http::assertSent(function (HttpClientRequest $request) {
+            $body = $request->body();
+
+            return str_starts_with($request->url(), 'https://registry.wasmer.io/api/v1/mail')
+                && str_contains($request->url(), 'sender=' . rawurlencode('da_test@spoorhisr-tech.mail.wasmer.app'))
+                && str_contains($request->url(), 'recipients=' . rawurlencode('wasmer.mail@example.org'))
+                && $request->hasHeader('Authorization', 'Bearer wap_test_sendmail_token')
+                && str_contains(implode(' ', $request->header('Content-Type')), 'message/rfc822')
+                && str_contains($body, "From: da_test@spoorhisr-tech.mail.wasmer.app\r\n")
+                && str_contains($body, '/volunteer/reset-password');
+        });
+    }
+
+    public function test_legacy_volunteer_without_volunteer_user_id_still_receives_reset_via_numeric_id(): void
+    {
+        Notification::fake();
+
+        $volunteer = Volunteer::create([
+            'user_id' => null,
+            'name' => 'Legacy Responder',
+            'phone' => '9876543210',
+            'skills' => 'First Aid',
+            'assigned_area' => 'Bengaluru',
+            'is_available' => true,
+            'assignment_status' => 'available',
+            'created_at' => now(),
+        ]);
+
+        $user = User::create([
+            'name' => 'Legacy Responder',
+            'email' => 'legacy.vol@example.org',
+            'password' => Hash::make('LegacyPass#123'),
+            'role' => 'volunteer',
+            'volunteer_id' => $volunteer->volunteer_id,
+            'is_active' => true,
+        ]);
+
+        $this->postJson('/api/volunteer/forgot-password', [
+            'identifier' => (string) $volunteer->volunteer_id,
+        ])->assertStatus(200)->assertJsonPath('success', true);
+
+        Notification::assertSentTo($user, VolunteerResetPasswordNotification::class);
     }
 }

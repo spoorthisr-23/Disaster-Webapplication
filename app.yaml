@@ -2,6 +2,7 @@ kind: wasmer.io/App.v0
 name: WebApp
 owner: spoorthi-23
 package: .
+enable_email: true
 
 env:
   APP_NAME: "DisasterRelief"
@@ -22,15 +23,13 @@ env:
   LOG_CHANNEL: "stderr"
   SESSION_DRIVER: "cookie"
   CACHE_STORE: "array"
-  MAIL_MAILER: "smtp"
-  MAIL_SCHEME: "smtp"
-  MAIL_HOST: "smtp.gmail.com"
-  MAIL_PORT: "587"
-  MAIL_USERNAME: "${MAIL_USERNAME}"
-  MAIL_PASSWORD: "${MAIL_PASSWORD}"
-  MAIL_FROM_ADDRESS: "${MAIL_FROM_ADDRESS}"
+  MAIL_MAILER: "wasmer"
+  MAIL_FROM_ADDRESS: "${SENDMAIL_API_SENDER}"
   MAIL_FROM_NAME: "Disaster Relief Command"
-  MAIL_TIMEOUT: "10"
+  MAIL_TIMEOUT: "15"
+  SENDMAIL_API_URL: "${SENDMAIL_API_URL}"
+  SENDMAIL_API_SENDER: "${SENDMAIL_API_SENDER}"
+  SENDMAIL_API_TOKEN: "${SENDMAIL_API_TOKEN}"
 
 jobs:
   - name: run-migrations-and-seeds

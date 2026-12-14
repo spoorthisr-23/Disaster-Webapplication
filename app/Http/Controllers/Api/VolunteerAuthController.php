@@ -150,6 +150,7 @@ class VolunteerAuthController extends Controller
     public function resetPassword(VolunteerResetPasswordRequest $request): JsonResponse
     {
         $email = strtolower(trim((string) $request->input('email')));
+        /** @var User|null $user */
         $user = User::with('volunteer')
             ->whereRaw('LOWER(email) = ?', [$email])
             ->first();
@@ -329,12 +330,15 @@ class VolunteerAuthController extends Controller
 
         $volunteer->load(['organization', 'shelter']);
 
-        $attendances = VolunteerAttendance::with('shelter')
+        /** @var \Illuminate\Database\Eloquent\Collection<int, VolunteerAttendance> $attendanceRows */
+        $attendanceRows = VolunteerAttendance::with('shelter')
             ->where('volunteer_id', $volunteer->volunteer_id)
             ->orderByDesc('check_in_at')
             ->orderByDesc('id')
-            ->get()
-            ->map(fn ($a) => $this->verificationService->formatAttendance($a))
+            ->get();
+
+        $attendances = $attendanceRows
+            ->map(fn (VolunteerAttendance $a) => $this->verificationService->formatAttendance($a))
             ->values();
 
         $activeAttendance = $attendances->first(fn ($a) => in_array($a['status'], ['checked_in', 'on_duty'], true));
@@ -354,12 +358,15 @@ class VolunteerAuthController extends Controller
                 'due_at' => $t->due_at?->toIso8601String(),
             ]);
 
-        $assignments = VolunteerAssignment::with(['shelter', 'emergencyRequest'])
+        /** @var \Illuminate\Database\Eloquent\Collection<int, VolunteerAssignment> $assignmentRows */
+        $assignmentRows = VolunteerAssignment::with(['shelter', 'emergencyRequest'])
             ->where('volunteer_id', $volunteer->volunteer_id)
             ->orderByDesc('assigned_at')
             ->orderByDesc('id')
-            ->get()
-            ->map(fn ($a) => $this->dispatchService->formatAssignment($a))
+            ->get();
+
+        $assignments = $assignmentRows
+            ->map(fn (VolunteerAssignment $a) => $this->dispatchService->formatAssignment($a))
             ->values();
 
         return $this->successResponse([
@@ -425,12 +432,15 @@ class VolunteerAuthController extends Controller
             return $volunteer;
         }
 
-        $records = VolunteerAttendance::with('shelter')
+        /** @var \Illuminate\Database\Eloquent\Collection<int, VolunteerAttendance> $attendanceRows */
+        $attendanceRows = VolunteerAttendance::with('shelter')
             ->where('volunteer_id', $volunteer->volunteer_id)
             ->orderByDesc('check_in_at')
             ->orderByDesc('id')
-            ->get()
-            ->map(fn ($a) => $this->verificationService->formatAttendance($a))
+            ->get();
+
+        $records = $attendanceRows
+            ->map(fn (VolunteerAttendance $a) => $this->verificationService->formatAttendance($a))
             ->values();
 
         return $this->successResponse([
@@ -628,7 +638,14 @@ class VolunteerAuthController extends Controller
             ->when(ctype_digit($identifier), fn ($q) => $q->orWhere('volunteer_id', (int) $identifier))
             ->first();
 
-        return $volunteer?->user?->load('volunteer.organization', 'volunteer.shelter');
+        if (! $volunteer) {
+            return null;
+        }
+
+        $linkedUser = $volunteer->user
+            ?? User::where('volunteer_id', $volunteer->volunteer_id)->first();
+
+        return $linkedUser?->load('volunteer.organization', 'volunteer.shelter');
     }
 
     private function requireAuthenticatedVolunteer(Request $request): Volunteer|JsonResponse
