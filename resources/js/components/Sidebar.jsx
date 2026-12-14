@@ -62,13 +62,10 @@ export function Sidebar({
   const adminNavItems = [
     { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
     { id: 'organizations', label: 'Organization Management', icon: Building2 },
+    { id: 'camps', label: 'Relief Camp Management', icon: Home },
     { id: 'users', label: 'User Management', icon: Users },
-    { id: 'disasters', label: 'Disaster Management', icon: ShieldAlert },
-    { id: 'sos', label: 'SOS Management', icon: AlertOctagon },
-    { id: 'rescue', label: 'Rescue Coordination', icon: LifeBuoy },
-    { id: 'camps', label: 'Relief Camp Monitoring', icon: Home },
-    { id: 'simulation', label: 'Bengaluru Simulation', icon: MapPin },
-    { id: 'resources', label: 'Resource Monitoring', icon: Package },
+    { id: 'volunteers', label: 'Volunteer Management', icon: HeartHandshake },
+    { id: 'monitoring', label: 'Platform Monitoring', icon: ShieldAlert },
     { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
     { id: 'logs', label: 'Activity Logs', icon: Activity },
   ];

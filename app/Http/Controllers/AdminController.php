@@ -6,7 +6,6 @@ use App\Http\Requests\Admin\StoreAdminCampRequest;
 use App\Http\Requests\Admin\StoreOrganizationRequest;
 use App\Http\Requests\Admin\StoreUserRequest;
 use App\Http\Requests\Admin\UpdateAdminCampRequest;
-use App\Http\Requests\Management\NearbyVolunteersRequest;
 use App\Models\AdminActivityLog;
 use App\Models\DisasterEvent;
 use App\Models\Distribution;
@@ -20,10 +19,7 @@ use App\Models\User;
 use App\Models\Volunteer;
 use App\Models\VolunteerActivityReport;
 use App\Models\VolunteerAssignment;
-use App\Services\EmergencyAlertService;
-use App\Services\NearbyVolunteerService;
 use App\Services\SimulationScenarioService;
-use App\Services\VolunteerDispatchService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -33,15 +29,8 @@ use Illuminate\Support\Str;
 
 class AdminController extends Controller
 {
-    private const TERMINAL_SOS_STATUSES = ['resolved', 'fulfilled', 'rejected', 'cancelled'];
     private const ACTIVE_RESCUE_STATUSES = ['assigned', 'accepted', 'in_progress'];
     private const LOW_STOCK_THRESHOLD = 50;
-
-    public function __construct(
-        private readonly EmergencyAlertService $alertService,
-        private readonly VolunteerDispatchService $dispatchService,
-    ) {
-    }
 
     /**
      * System-wide overview metrics, charts, and recent activity feed.
@@ -155,7 +144,7 @@ class AdminController extends Controller
             $query->where(fn ($q) => $q->where('name', 'like', $s)->orWhere('area', 'like', $s)->orWhere('email', 'like', $s));
         }
 
-        $orgs = $query->get()->map(fn (Organization $org) => $this->formatOrganizationSummary($org));
+        $orgs = $query->get()->map(fn ($org) => $this->formatOrganizationSummary($org));
 
         return response()->json(['organizations' => $orgs]);
     }
@@ -227,7 +216,7 @@ class AdminController extends Controller
         ], 201);
     }
 
-    private function formatOrganizationSummary(Organization $org): array
+    private function formatOrganizationSummary(Organization|\stdClass $org): array
     {
         return [
             'id' => $org->id,
@@ -659,296 +648,11 @@ class AdminController extends Controller
     }
 
     /**
-     * Filterable SOS & emergency rescue requests directory for Admin coordination.
-     */
-    public function sosRequests(Request $request): JsonResponse
-    {
-        $query = EmergencyRequest::with(['disasterEvent', 'shelter', 'organization', 'assignedVolunteer'])
-            ->orderByDesc('id');
-
-        if ($request->filled('severity')) {
-            $query->where('priority', strtolower((string) $request->query('severity')));
-        }
-        if ($request->filled('status')) {
-            $query->where('status', strtolower((string) $request->query('status')));
-        }
-        if ($request->filled('location')) {
-            $loc = '%' . trim((string) $request->query('location')) . '%';
-            $query->where('location_name', 'like', $loc);
-        }
-        if ($request->filled('disaster_type')) {
-            $dtype = strtolower(trim((string) $request->query('disaster_type')));
-            $query->where(function ($q) use ($dtype) {
-                $q->whereHas('disasterEvent', fn ($dq) => $dq->whereRaw('LOWER(type) = ?', [$dtype]))
-                    ->orWhereRaw('LOWER(request_type) LIKE ?', ["%{$dtype}%"]);
-            });
-        }
-        if ($request->boolean('unassigned')) {
-            $query->whereNull('assigned_volunteer_id')
-                ->whereNotIn('status', self::TERMINAL_SOS_STATUSES);
-        }
-        if ($request->filled('search')) {
-            $s = '%' . trim((string) $request->query('search')) . '%';
-            $query->where(fn ($q) => $q->where('request_number', 'like', $s)
-                ->orWhere('description', 'like', $s)
-                ->orWhere('location_name', 'like', $s));
-        }
-
-        $requests = [];
-        foreach ($query->get() as $r) {
-            /** @var EmergencyRequest $r */
-            $requests[] = $this->formatSosRequest($r);
-        }
-
-        return response()->json([
-            'requests' => $requests,
-            'organizations' => Organization::where('status', 'active')->orderBy('name')->get(['id', 'name', 'area']),
-            'volunteers' => Volunteer::orderByDesc('is_available')->orderBy('name')->get(['volunteer_id', 'volunteer_code', 'name', 'skills', 'is_available', 'assignment_status', 'organization_id']),
-            'disaster_events' => DisasterEvent::orderByDesc('id')->get(['id', 'title', 'type', 'severity', 'status']),
-        ]);
-    }
-
-    /**
-     * Detailed emergency request view including history timeline and assignment records.
-     */
-    public function showSosRequest(int $id): JsonResponse
-    {
-        $req = EmergencyRequest::with(['disasterEvent', 'shelter', 'organization', 'assignedVolunteer', 'statusHistories.changedByUser', 'assignments.volunteer'])
-            ->find($id);
-
-        if (!$req) {
-            return response()->json(['message' => 'Emergency request not found.'], 404);
-        }
-
-        return response()->json([
-            'request' => $this->formatSosRequest($req, true),
-        ]);
-    }
-
-    /**
-     * Prioritize, assign an organization/volunteer, or update status of an emergency request.
-     */
-    public function updateSosRequest(Request $request, int $id): JsonResponse
-    {
-        $alert = EmergencyRequest::find($id);
-        if (!$alert) {
-            return response()->json(['message' => 'Emergency request not found.'], 404);
-        }
-
-        $validated = $request->validate([
-            'priority' => ['sometimes', 'in:low,medium,high,critical'],
-            'status' => ['sometimes', 'in:submitted,pending,pending_approval,approved,assigned,accepted,in_progress,resolved,fulfilled,rejected,cancelled'],
-            'organization_id' => ['nullable', 'integer', 'exists:organizations,id'],
-            'disaster_event_id' => ['nullable', 'integer', 'exists:disaster_events,id'],
-            'volunteer_id' => ['nullable', 'integer', 'exists:volunteers,volunteer_id'],
-            'note' => ['nullable', 'string', 'max:500'],
-        ]);
-
-        if (!empty($validated['volunteer_id'])) {
-            $conflict = $this->assignVolunteerToRequestInternal(
-                (int) $validated['volunteer_id'],
-                $alert->id,
-                $request->user()->id,
-                $validated['note'] ?? null
-            );
-            if ($conflict instanceof JsonResponse) {
-                return $conflict;
-            }
-            $alert = $alert->fresh();
-        }
-
-        $fromStatus = (string) $alert->status;
-        $targetStatus = $validated['status'] ?? null;
-
-        DB::transaction(function () use ($alert, $validated, $targetStatus, $fromStatus, $request) {
-            $updates = [];
-            foreach (['priority', 'organization_id', 'disaster_event_id'] as $field) {
-                if (array_key_exists($field, $validated)) {
-                    $updates[$field] = $validated[$field];
-                }
-            }
-            if ($targetStatus !== null && $targetStatus !== $fromStatus) {
-                $updates['status'] = $targetStatus;
-            }
-            if ($updates !== []) {
-                $alert->update($updates);
-            }
-
-            if ($targetStatus !== null && $targetStatus !== $fromStatus) {
-                EmergencyRequestStatusHistory::create([
-                    'emergency_request_id' => $alert->id,
-                    'from_status' => $fromStatus,
-                    'to_status' => $targetStatus,
-                    'changed_by' => $request->user()->id,
-                    'note' => $validated['note'] ?? 'Updated by Admin.',
-                    'changed_at' => now(),
-                ]);
-            }
-        });
-
-        $fresh = $alert->fresh(['disasterEvent', 'shelter', 'organization', 'assignedVolunteer', 'statusHistories']);
-        $this->logAdminAction(
-            $request,
-            'sos_request_updated',
-            'emergency_request',
-            $fresh->id,
-            "Updated SOS {$fresh->request_number} (priority: {$fresh->priority}, status: {$fresh->status})."
-        );
-
-        return response()->json([
-            'message' => 'Emergency request updated successfully.',
-            'request' => $this->formatSosRequest($fresh, true),
-        ]);
-    }
-
-    /**
-     * Identify eligible nearby volunteers for a specific SOS request.
-     */
-    public function nearbyVolunteersForSos(
-        NearbyVolunteersRequest $request,
-        int $id,
-        NearbyVolunteerService $nearbyService
-    ): JsonResponse {
-        $sos = EmergencyRequest::with('shelter')->find($id);
-        if (! $sos) {
-            return response()->json(['message' => 'Emergency request not found.'], 404);
-        }
-
-        try {
-            $result = $nearbyService->findNearbyForSos($sos, $request->user(), $request->nearbyOptions());
-        } catch (\InvalidArgumentException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
-        }
-
-        return response()->json($result);
-    }
-
-    /**
      * System-wide Bengaluru Eastern Corridor simulation overview, markers, and scenario checks.
      */
     public function bengaluruSimulation(Request $request, SimulationScenarioService $simulationService): JsonResponse
     {
         return response()->json($simulationService->buildSimulationSnapshot($request->user()));
-    }
-
-    /**
-     * Rescue coordination view: unassigned SOS, active/completed assignments, and volunteer availability.
-     */
-    public function rescueCoordination(): JsonResponse
-    {
-        $unassigned = [];
-        $unassignedRows = EmergencyRequest::with(['disasterEvent', 'organization'])
-            ->whereNull('assigned_volunteer_id')
-            ->whereNotIn('status', self::TERMINAL_SOS_STATUSES)
-            ->orderByRaw("CASE priority WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 ELSE 4 END")
-            ->orderByDesc('id')
-            ->get();
-        foreach ($unassignedRows as $r) {
-            /** @var EmergencyRequest $r */
-            $unassigned[] = $this->formatSosRequest($r);
-        }
-
-        $assignments = VolunteerAssignment::with(['volunteer', 'emergencyRequest.disasterEvent', 'shelter', 'assignedByUser'])
-            ->orderByDesc('id')
-            ->get()
-            ->map(fn ($a) => [
-                'id' => $a->id,
-                'volunteer_id' => $a->volunteer_id,
-                'volunteer_name' => $a->volunteer?->name,
-                'volunteer_code' => $a->volunteer?->volunteer_code,
-                'volunteer_phone' => $a->volunteer?->phone,
-                'assignment_type' => $a->assignment_type,
-                'status' => $a->status,
-                'notes' => $a->notes,
-                'rejection_reason' => $a->rejection_reason,
-                'assigned_by' => $a->assignedByUser?->name,
-                'assigned_at' => $a->assigned_at?->toIso8601String(),
-                'responded_at' => $a->responded_at?->toIso8601String(),
-                'completed_at' => $a->completed_at?->toIso8601String(),
-                'emergency_request' => $a->emergencyRequest ? [
-                    'id' => $a->emergencyRequest->id,
-                    'request_number' => $a->emergencyRequest->request_number,
-                    'request_type' => $a->emergencyRequest->request_type,
-                    'location_name' => $a->emergencyRequest->location_name,
-                    'priority' => $a->emergencyRequest->priority,
-                    'status' => $a->emergencyRequest->status,
-                    'people_affected' => $a->emergencyRequest->people_affected,
-                    'disaster_type' => $a->emergencyRequest->disasterEvent?->type,
-                ] : null,
-                'shelter' => $a->shelter ? [
-                    'shelter_id' => $a->shelter->shelter_id,
-                    'shelter_name' => $a->shelter->shelter_name,
-                    'area' => $a->shelter->area,
-                ] : null,
-            ]);
-
-        $volunteers = Volunteer::with('organization')
-            ->orderByDesc('is_available')
-            ->orderBy('name')
-            ->get()
-            ->map(function ($v) {
-                $hasActiveTask = VolunteerAssignment::where('volunteer_id', $v->volunteer_id)
-                    ->where('assignment_type', 'emergency_request')
-                    ->whereIn('status', self::ACTIVE_RESCUE_STATUSES)
-                    ->exists();
-
-                return [
-                    'volunteer_id' => $v->volunteer_id,
-                    'volunteer_code' => $v->volunteer_code,
-                    'name' => $v->name,
-                    'phone' => $v->phone,
-                    'skills' => $v->skills,
-                    'assigned_area' => $v->assigned_area,
-                    'is_available' => (bool) $v->is_available,
-                    'assignment_status' => $v->assignment_status,
-                    'has_active_rescue' => $hasActiveTask,
-                    'organization_name' => $v->organization?->name,
-                ];
-            });
-
-        return response()->json([
-            'unassigned_requests' => $unassigned,
-            'assignments' => $assignments,
-            'volunteers' => $volunteers,
-        ]);
-    }
-
-    /**
-     * Admin assigns an available volunteer to an emergency rescue request.
-     */
-    public function assignRescueVolunteer(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'volunteer_id' => ['required', 'integer', 'exists:volunteers,volunteer_id'],
-            'emergency_request_id' => ['required', 'integer', 'exists:emergency_requests,id'],
-            'assistance_category' => ['nullable', 'string', 'max:60'],
-            'notes' => ['nullable', 'string', 'max:500'],
-        ]);
-
-        $result = $this->assignVolunteerToRequestInternal(
-            (int) $validated['volunteer_id'],
-            (int) $validated['emergency_request_id'],
-            $request->user()->id,
-            $validated['notes'] ?? null,
-            $validated['assistance_category'] ?? null
-        );
-
-        if ($result instanceof JsonResponse) {
-            return $result;
-        }
-
-        $this->logAdminAction(
-            $request,
-            'rescue_volunteer_assigned',
-            'volunteer_assignment',
-            $result->id,
-            "Assigned volunteer {$result->volunteer->name} to {$result->emergencyRequest->request_number}."
-        );
-
-        return response()->json([
-            'message' => 'Volunteer assigned to rescue operation.',
-            'assignment' => $result,
-        ], 201);
     }
 
     /**
@@ -1123,7 +827,7 @@ class AdminController extends Controller
             });
         }
 
-        $volunteers = $query->get()->map(function (Volunteer $v) {
+        $volunteers = $query->get()->map(function ($v) {
             return [
                 'volunteer_id' => (int) $v->volunteer_id,
                 'volunteer_code' => $v->volunteer_code ?? ('VOL-' . $v->volunteer_id),
@@ -1210,7 +914,7 @@ class AdminController extends Controller
         }
     }
 
-    private function formatAdminCampPayload(Shelter $s, $admins): array
+    private function formatAdminCampPayload(Shelter|\stdClass $s, $admins): array
     {
         $cap = max(1, (int) $s->capacity);
         $occ = (int) $s->current_occupancy;
@@ -1424,92 +1128,6 @@ class AdminController extends Controller
         }
 
         return response()->json(['logs' => $feed]);
-    }
-
-    private function assignVolunteerToRequestInternal(
-        int $volunteerId,
-        int $emergencyRequestId,
-        int $assignedByUserId,
-        ?string $notes,
-        ?string $assistanceCategory = null
-    ): VolunteerAssignment|JsonResponse {
-        $volunteer = Volunteer::with('user')->findOrFail($volunteerId);
-        $alert = EmergencyRequest::with('shelter')->findOrFail($emergencyRequestId);
-        $assignedBy = User::findOrFail($assignedByUserId);
-
-        try {
-            return $this->dispatchService->assignVolunteerToEmergency(
-                $volunteer,
-                $alert,
-                $assignedBy,
-                $notes,
-                null,
-                $assistanceCategory
-            );
-        } catch (\RuntimeException $e) {
-            return response()->json([
-                'message' => $e->getMessage(),
-            ], 409);
-        }
-    }
-
-    private function formatSosRequest(EmergencyRequest $r, bool $withHistory = false): array
-    {
-        $r->loadMissing(['assignments.volunteer']);
-        $data = [
-            'id' => $r->id,
-            'request_number' => $r->request_number,
-            'simulation_code' => $r->simulation_code,
-            'is_simulation' => (bool) ($r->is_simulation ?? false),
-            'request_type' => $r->request_type,
-            'emergency_type' => $r->emergency_type ?? $r->request_type,
-            'required_resources' => $r->required_resources ?? [],
-            'disaster_event_id' => $r->disaster_event_id,
-            'disaster_title' => $r->disasterEvent?->title,
-            'disaster_type' => $r->disasterEvent?->type ?? $r->request_type,
-            'description' => $r->description,
-            'location_name' => $r->location_name,
-            'latitude' => $r->latitude,
-            'longitude' => $r->longitude,
-            'people_affected' => (int) ($r->people_affected ?? 1),
-            'priority' => $r->priority,
-            'status' => $r->status,
-            'source' => $r->source ?? 'web',
-            'requester_name' => $r->requester_name,
-            'requester_phone' => $r->requester_phone,
-            'organization_id' => $r->organization_id,
-            'organization_name' => $r->organization?->name,
-            'assigned_volunteer_id' => $r->assigned_volunteer_id,
-            'assigned_volunteer_name' => $r->assignedVolunteer?->name,
-            'assigned_volunteer_code' => $r->assignedVolunteer?->volunteer_code,
-            'assigned_volunteers' => $r->assignments
-                ->where('assignment_type', 'emergency_request')
-                ->whereIn('status', ['assigned', 'accepted', 'in_progress', 'completed'])
-                ->map(fn ($a) => [
-                    'assignment_id' => $a->id,
-                    'volunteer_id' => $a->volunteer_id,
-                    'volunteer_code' => $a->volunteer?->volunteer_code ?? ('VOL-' . $a->volunteer_id),
-                    'name' => $a->volunteer?->name,
-                    'assistance_category' => $a->assistance_category,
-                    'status' => $a->status,
-                ])->values()->all(),
-            'assistance_fulfillment' => $this->dispatchService->computeAssistanceFulfillment($r),
-            'shelter_id' => $r->shelter_id,
-            'shelter_name' => $r->shelter?->shelter_name,
-            'created_at' => $r->created_at?->toIso8601String(),
-        ];
-
-        if ($withHistory && $r->relationLoaded('statusHistories')) {
-            $data['status_histories'] = $r->statusHistories->map(fn ($h) => [
-                'from_status' => $h->from_status,
-                'to_status' => $h->to_status,
-                'note' => $h->note,
-                'changed_by' => $h->changedByUser?->name,
-                'changed_at' => $h->changed_at?->toIso8601String(),
-            ])->values();
-        }
-
-        return $data;
     }
 
     private function logAdminAction(

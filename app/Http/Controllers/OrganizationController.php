@@ -64,65 +64,6 @@ class OrganizationController extends Controller
     }
 
     /**
-     * Get a single organization with its shelters and resources.
-     */
-    public function show(int $id): JsonResponse
-    {
-        $organization = Organization::with(['shelters', 'resources'])->findOrFail($id);
-
-        return response()->json($organization);
-    }
-
-    /**
-     * Register a new organization.
-     */
-    public function store(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'name' => 'required|string|max:200',
-            'type' => 'required|in:ngo,hospital,government,rescue_agency',
-            'registration_number' => 'required|string|max:100|unique:organizations,registration_number',
-            'email' => 'required|email|max:150|unique:organizations,email',
-            'phone' => 'required|string|max:30',
-            'area' => 'required|string|max:100',
-            'description' => 'nullable|string|max:1000',
-        ]);
-
-        $validated['status'] = 'active';
-
-        $organization = Organization::create($validated);
-
-        return response()->json([
-            'message' => 'Organization registered successfully.',
-            'data' => $organization,
-        ], 201);
-    }
-
-    /**
-     * Update organization details.
-     */
-    public function update(Request $request, int $id): JsonResponse
-    {
-        $organization = Organization::findOrFail($id);
-
-        $validated = $request->validate([
-            'name' => 'sometimes|required|string|max:200',
-            'type' => 'sometimes|required|in:ngo,hospital,government,rescue_agency',
-            'phone' => 'sometimes|required|string|max:30',
-            'area' => 'sometimes|required|string|max:100',
-            'status' => 'sometimes|required|in:active,pending_verification,suspended',
-            'description' => 'nullable|string|max:1000',
-        ]);
-
-        $organization->update($validated);
-
-        return response()->json([
-            'message' => 'Organization updated successfully.',
-            'data' => $organization,
-        ]);
-    }
-
-    /**
      * Resolve the organization context from the authenticated user.
      */
     private function resolveOrganization(Request $request): Organization
@@ -743,28 +684,6 @@ class OrganizationController extends Controller
     }
 
     /**
-     * Get shelters belonging to the logged-in user's organization.
-     */
-    public function myShelters(Request $request): JsonResponse
-    {
-        $org = $this->resolveOrganization($request);
-        $shelters = Shelter::where('organization_id', $org->id)->get();
-
-        return response()->json($shelters);
-    }
-
-    /**
-     * Get warehouse resources belonging to the logged-in user's organization.
-     */
-    public function myResources(Request $request): JsonResponse
-    {
-        $org = $this->resolveOrganization($request);
-        $resources = Resource::where('organization_id', $org->id)->get();
-
-        return response()->json($resources);
-    }
-
-    /**
      * Inspect detailed camp information, assigned camp admins, volunteers, inventory, and recent SOS/attendance.
      */
     public function campDetail(Request $request, int $id): JsonResponse
@@ -801,7 +720,7 @@ class OrganizationController extends Controller
         })
             ->orderBy('name')
             ->get()
-            ->map(fn (Volunteer $v) => [
+            ->map(fn ($v) => [
                 'volunteer_id' => $v->volunteer_id,
                 'volunteer_code' => $v->volunteer_code ?? ('VOL-' . $v->volunteer_id),
                 'name' => $v->name,
@@ -816,7 +735,7 @@ class OrganizationController extends Controller
         $inventories = CampInventory::with('resource:resource_id,item_name,category,unit')
             ->where('shelter_id', $camp->shelter_id)
             ->get()
-            ->map(fn (CampInventory $inv) => [
+            ->map(fn ($inv) => [
                 'id' => $inv->id,
                 'resource_id' => $inv->resource_id,
                 'item_name' => $inv->resource?->item_name ?? ('Resource #' . $inv->resource_id),
@@ -831,7 +750,7 @@ class OrganizationController extends Controller
             ->orderByDesc('id')
             ->limit(10)
             ->get()
-            ->map(fn (VolunteerAttendance $att) => [
+            ->map(fn ($att) => [
                 'id' => $att->id,
                 'volunteer_id' => $att->volunteer_id,
                 'volunteer_name' => $att->volunteer?->name,
@@ -916,7 +835,7 @@ class OrganizationController extends Controller
             ->orderByDesc('id')
             ->limit(15)
             ->get()
-            ->map(fn (VolunteerAssignment $a) => [
+            ->map(fn ($a) => [
                 'id' => $a->id,
                 'assignment_type' => $a->assignment_type,
                 'status' => $a->status,
@@ -943,7 +862,7 @@ class OrganizationController extends Controller
             ->orderByDesc('id')
             ->limit(10)
             ->get()
-            ->map(fn (VolunteerAttendance $att) => [
+            ->map(fn ($att) => [
                 'id' => $att->id,
                 'shelter_id' => $att->shelter_id,
                 'camp_name' => $att->shelter?->shelter_name,
@@ -960,7 +879,7 @@ class OrganizationController extends Controller
             ->orderByDesc('id')
             ->limit(10)
             ->get()
-            ->map(fn (VolunteerActivityReport $rep) => [
+            ->map(fn ($rep) => [
                 'id' => $rep->id,
                 'summary' => $rep->summary,
                 'people_assisted' => (int) ($rep->people_assisted ?? 0),
@@ -1344,7 +1263,7 @@ class OrganizationController extends Controller
                 ->pluck('cnt', 'shelter_id')
             : collect();
 
-        $formatted = $shelters->map(fn (Shelter $s) => $this->formatOrgCampPayload(
+        $formatted = $shelters->map(fn ($s) => $this->formatOrgCampPayload(
             $s,
             (int) ($sosCounts[$s->shelter_id] ?? 0),
             (int) ($volCounts[$s->shelter_id] ?? 0)
@@ -1450,7 +1369,7 @@ class OrganizationController extends Controller
             ->orderBy('shelter_id')
             ->orderBy('name')
             ->get()
-            ->map(fn (User $u) => $this->formatOrgCampAdminPayload($u))
+            ->map(fn ($u) => $this->formatOrgCampAdminPayload($u))
             ->values();
 
         $camps = Shelter::where('organization_id', $orgId)
@@ -1583,7 +1502,7 @@ class OrganizationController extends Controller
         return (int) ($target->organization_id ?? 0) === $orgId;
     }
 
-    private function formatOrgCampPayload(Shelter $s, int $activeSosCount = 0, int $volunteersCount = 0): array
+    private function formatOrgCampPayload(Shelter|\stdClass $s, int $activeSosCount = 0, int $volunteersCount = 0): array
     {
         $cap = max(1, (int) $s->capacity);
         $occ = (int) $s->current_occupancy;
@@ -1609,7 +1528,7 @@ class OrganizationController extends Controller
             'organization_id' => $s->organization_id !== null ? (int) $s->organization_id : null,
             'active_sos_count' => $activeSosCount,
             'volunteers_count' => $volunteersCount,
-            'camp_admins' => $s->campAdmins->map(fn (User $ca) => [
+            'camp_admins' => $s->campAdmins->map(fn ($ca) => [
                 'id' => (int) $ca->id,
                 'name' => $ca->name,
                 'email' => $ca->email,
@@ -1619,7 +1538,7 @@ class OrganizationController extends Controller
         ];
     }
 
-    private function formatOrgCampAdminPayload(User $u): array
+    private function formatOrgCampAdminPayload(User|\stdClass $u): array
     {
         return [
             'id' => (int) $u->id,
@@ -2095,12 +2014,12 @@ class OrganizationController extends Controller
 
         $completedStatuses = ['resolved', 'fulfilled', 'completed'];
         $completedSos = $sosRequests->filter(
-            fn (EmergencyRequest $r) => in_array(strtolower((string) $r->status), $completedStatuses, true)
+            fn ($r) => in_array(strtolower((string) $r->status), $completedStatuses, true)
         );
 
         return response()->json([
             'organization' => ['id' => $org->id, 'name' => $org->name, 'area' => $org->area],
-            'camp_occupancy' => $shelters->map(function (Shelter $s) {
+            'camp_occupancy' => $shelters->map(function ($s) {
                 $cap = max(1, (int) $s->capacity);
                 $occ = (int) $s->current_occupancy;
 
@@ -2152,7 +2071,7 @@ class OrganizationController extends Controller
             ],
             'completed_rescue_operations' => [
                 'total_completed' => $completedSos->count(),
-                'records' => $completedSos->take(15)->map(fn (EmergencyRequest $r) => [
+                'records' => $completedSos->take(15)->map(fn ($r) => [
                     'id' => $r->id,
                     'request_number' => $r->request_number,
                     'emergency_type' => $r->emergency_type ?? $r->request_type,

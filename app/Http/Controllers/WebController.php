@@ -97,6 +97,10 @@ class WebController extends Controller
      */
     public function fallback(): Response
     {
+        if (request()->is('api') || request()->is('api/*')) {
+            return response()->json(['message' => 'API endpoint not found.'], 404);
+        }
+
         $indexPath = public_path('index.html');
         if (File::exists($indexPath)) {
             return response()->file($indexPath);

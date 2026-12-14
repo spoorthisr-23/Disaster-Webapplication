@@ -74,9 +74,7 @@ Route::middleware('auth:sanctum')->group(function () {
             ->middleware('limit.json:64');
     });
 
-    // Scoped queries for logged-in organization
-    Route::get('/my-shelters', [OrganizationController::class, 'myShelters']);
-    Route::get('/my-resources', [OrganizationController::class, 'myResources']);
+    // Scoped organization dashboard & resource endpoints (organization_id isolated)
 });
 
 // ==============================================================================
@@ -267,14 +265,6 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'admin'])->group(function ()
     Route::get('/disasters', [\App\Http\Controllers\AdminController::class, 'disasters']);
     Route::post('/disasters', [\App\Http\Controllers\AdminController::class, 'storeDisaster']);
     Route::put('/disasters/{id}', [\App\Http\Controllers\AdminController::class, 'updateDisaster']);
-
-    Route::get('/sos-requests', [\App\Http\Controllers\AdminController::class, 'sosRequests']);
-    Route::get('/sos-requests/{id}/nearby-volunteers', [\App\Http\Controllers\AdminController::class, 'nearbyVolunteersForSos']);
-    Route::get('/sos-requests/{id}', [\App\Http\Controllers\AdminController::class, 'showSosRequest']);
-    Route::patch('/sos-requests/{id}', [\App\Http\Controllers\AdminController::class, 'updateSosRequest']);
-
-    Route::get('/rescue-coordination', [\App\Http\Controllers\AdminController::class, 'rescueCoordination']);
-    Route::post('/rescue-coordination/assign', [\App\Http\Controllers\AdminController::class, 'assignRescueVolunteer']);
 
     Route::get('/camps', [\App\Http\Controllers\AdminController::class, 'camps']);
     Route::post('/camps', [\App\Http\Controllers\AdminController::class, 'storeCamp'])->middleware('limit.json:64');
