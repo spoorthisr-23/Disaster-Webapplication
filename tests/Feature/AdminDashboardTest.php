@@ -243,33 +243,25 @@ class AdminDashboardTest extends TestCase
             'status' => 'pending',
         ]);
 
-        // SOS filtering & prioritization
-        $this->asToken($adminToken)
-            ->getJson('/api/admin/sos-requests?severity=high&disaster_type=cyclone')
-            ->assertStatus(200)
-            ->assertJsonCount(1, 'requests');
+        // Main Admin SOS & Rescue Coordination endpoints are removed (delegated to Organization / Camp Admin)
+        $this->asToken($adminToken)->getJson('/api/admin/sos-requests')->assertStatus(404);
+        $this->asToken($adminToken)->getJson('/api/admin/rescue-coordination')->assertStatus(404);
+        $patchRemoved = $this->asToken($adminToken)->patchJson("/api/admin/sos-requests/{$sos1->id}", ['priority' => 'critical']);
+        $this->assertTrue(in_array($patchRemoved->status(), [404, 405], true));
+        $assignRemoved = $this->asToken($adminToken)->postJson('/api/admin/rescue-coordination/assign', [
+            'volunteer_id' => $actors['volunteer']->volunteer_id,
+            'emergency_request_id' => $sos1->id,
+        ]);
+        $this->assertTrue(in_array($assignRemoved->status(), [404, 405], true));
 
-        $this->asToken($adminToken)
-            ->patchJson("/api/admin/sos-requests/{$sos1->id}", [
-                'priority' => 'critical',
-                'organization_id' => $actors['org']->id,
-                'note' => 'Escalated by Admin',
-            ])->assertStatus(200)
-            ->assertJsonPath('request.priority', 'critical');
-
-        // Rescue coordination: assign volunteer & reject double-booking conflict
-        $this->asToken($adminToken)
-            ->postJson('/api/admin/rescue-coordination/assign', [
+        // Organization Admin performs rescue dispatch (not Main Admin)
+        $sos1->update(['organization_id' => $actors['org']->id]);
+        $orgToken = $actors['orgUser']->createToken('org')->plainTextToken;
+        $this->asToken($orgToken)
+            ->postJson("/api/organization/sos-requests/{$sos1->id}/assign-volunteer", [
                 'volunteer_id' => $actors['volunteer']->volunteer_id,
-                'emergency_request_id' => $sos1->id,
-                'notes' => 'Deploy rescue boat',
+                'notes' => 'Dispatched by Organization Admin',
             ])->assertStatus(201);
-
-        $this->asToken($adminToken)
-            ->postJson('/api/admin/rescue-coordination/assign', [
-                'volunteer_id' => $actors['volunteer']->volunteer_id,
-                'emergency_request_id' => $sos2->id,
-            ])->assertStatus(409);
 
         // Camps monitoring (includes assigned camp_head)
         $this->asToken($adminToken)

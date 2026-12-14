@@ -103,16 +103,15 @@ export function SimulationMapPanel({ role = 'admin' }) {
   }, [simData]);
 
   const handleFindNearby = async (sosId) => {
+    if (role === 'admin') return;
     setError(null);
     setNearbyBySos((prev) => ({ ...prev, [sosId]: { open: true, loading: true, error: null } }));
     try {
       let res;
       if (role === 'camp_admin') {
         res = await api.campAdminNearbyVolunteers(sosId, '?radius_km=50&freshness_minutes=60');
-      } else if (role === 'organization') {
-        res = await api.getOrganizationNearbyVolunteers(sosId, '?radius_km=50&freshness_minutes=60');
       } else {
-        res = await api.adminNearbyVolunteers(sosId, '?radius_km=50&freshness_minutes=60');
+        res = await api.getOrganizationNearbyVolunteers(sosId, '?radius_km=50&freshness_minutes=60');
       }
       setNearbyBySos((prev) => ({ ...prev, [sosId]: { open: true, loading: false, error: null, data: res } }));
     } catch (err) {
@@ -145,6 +144,7 @@ export function SimulationMapPanel({ role = 'admin' }) {
   };
 
   const handleDispatch = async (sos, volunteerId) => {
+    if (role === 'admin') return;
     const cat = categoryBySos[sos.id] ?? (sos.assistance_fulfillment?.remaining_to_assign?.[0] || '');
     setAssigningKey(`${sos.id}-${volunteerId}`);
     setError(null);
@@ -159,15 +159,8 @@ export function SimulationMapPanel({ role = 'admin' }) {
       let res;
       if (role === 'camp_admin') {
         res = await api.campAdminAssignVolunteer(sos.id, payload);
-      } else if (role === 'organization') {
-        res = await api.assignOrganizationSosVolunteer(sos.id, payload);
       } else {
-        res = await api.adminAssignRescueVolunteer({
-          emergency_request_id: sos.id,
-          volunteer_id: volunteerId,
-          assistance_category: cat || undefined,
-          notes: payload.notes,
-        });
+        res = await api.assignOrganizationSosVolunteer(sos.id, payload);
       }
       setSuccess(res.message || 'Volunteer dispatched cleanly.');
       await load(true);
@@ -468,7 +461,7 @@ export function SimulationMapPanel({ role = 'admin' }) {
                 <ShieldAlert className="w-4 h-4 text-amber-600" /> VOL-010 Audit Finding
               </p>
               <p className="text-[11px] text-[#5B6475]">{vol010.report}</p>
-              {!vol010.exists && sosList.find((s) => s.simulation_code === 'SOS-002') && (
+              {role !== 'admin' && !vol010.exists && sosList.find((s) => s.simulation_code === 'SOS-002') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -519,13 +512,15 @@ export function SimulationMapPanel({ role = 'admin' }) {
                         </span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleFindNearby(sos.id)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 cursor-pointer"
-                    >
-                      <Navigation className="w-3.5 h-3.5" /> Find Nearby Volunteers &amp; ETA
-                    </button>
+                    {role !== 'admin' && (
+                      <button
+                        type="button"
+                        onClick={() => handleFindNearby(sos.id)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 cursor-pointer"
+                      >
+                        <Navigation className="w-3.5 h-3.5" /> Find Nearby Volunteers &amp; ETA
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#5B6475]">

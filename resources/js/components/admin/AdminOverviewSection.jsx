@@ -5,10 +5,7 @@ import {
   Building2,
   HeartHandshake,
   Home,
-  AlertOctagon,
-  Clock,
   ShieldAlert,
-  Activity,
   Package,
   RefreshCw,
   ArrowUpRight,
@@ -44,21 +41,18 @@ export function AdminOverviewSection({ onSelectSection }) {
 
   const cards = [
     { label: 'Registered Organizations', value: m.total_organizations ?? 0, sub: `${m.active_organizations ?? 0} active`, icon: Building2, color: 'text-blue-600 bg-blue-50', nav: 'organizations' },
-    { label: 'Registered Volunteers', value: m.total_volunteers ?? 0, sub: `${m.available_volunteers ?? 0} available`, icon: HeartHandshake, color: 'text-emerald-600 bg-emerald-50', nav: 'rescue' },
+    { label: 'Registered Volunteers', value: m.total_volunteers ?? 0, sub: `${m.available_volunteers ?? 0} available`, icon: HeartHandshake, color: 'text-emerald-600 bg-emerald-50', nav: 'volunteers' },
     { label: 'Relief Camps & Shelters', value: m.total_camps ?? 0, sub: `${m.open_camps ?? 0} open`, icon: Home, color: 'text-indigo-600 bg-indigo-50', nav: 'camps' },
-    { label: 'Total Incoming SOS', value: m.total_sos_requests ?? 0, sub: 'All rescue & SOS requests', icon: AlertOctagon, color: 'text-rose-600 bg-rose-50', nav: 'sos' },
-    { label: 'Pending SOS Requests', value: m.pending_sos_requests ?? 0, sub: 'Awaiting dispatch', icon: Clock, color: 'text-amber-600 bg-amber-50', nav: 'sos' },
-    { label: 'Active Rescue Ops', value: m.active_rescue_operations ?? 0, sub: 'Assigned & in progress', icon: Activity, color: 'text-teal-600 bg-teal-50', nav: 'rescue' },
-    { label: 'Active Disaster Events', value: m.active_disaster_events ?? 0, sub: `${m.total_disaster_events ?? 0} total events`, icon: ShieldAlert, color: 'text-orange-600 bg-orange-50', nav: 'disasters' },
-    { label: 'Resource Availability', value: (m.total_resource_units ?? 0).toLocaleString(), sub: `${m.low_stock_resources ?? 0} low-stock alerts`, icon: Package, color: 'text-purple-600 bg-purple-50', nav: 'resources' },
+    { label: 'Active Disaster Events', value: m.active_disaster_events ?? 0, sub: `${m.total_disaster_events ?? 0} total events`, icon: ShieldAlert, color: 'text-orange-600 bg-orange-50', nav: 'monitoring' },
+    { label: 'Platform Users & Stock', value: m.total_users ?? (m.total_resource_units ?? 0), sub: `${(m.total_resource_units ?? 0).toLocaleString()} relief units platform-wide`, icon: Package, color: 'text-purple-600 bg-purple-50', nav: 'users' },
   ];
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-[#172033]">System-Wide Command Overview</h2>
-          <p className="text-xs text-[#5B6475]">Real-time supervisory metrics across all organizations, camps, SOS alerts, and rescue teams.</p>
+          <h2 className="text-lg font-bold text-[#172033]">System-Wide Governance Overview</h2>
+          <p className="text-xs text-[#5B6475]">Real-time platform governance across organizations, camps, disasters, volunteers, and users.</p>
         </div>
         <button
           type="button"
@@ -100,28 +94,7 @@ export function AdminOverviewSection({ onSelectSection }) {
       </div>
 
       {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <AdminBarChart
-          title="SOS Requests by Status"
-          subtitle="Live distribution across intake and completion"
-          items={charts.sos_by_status || []}
-          barColorClass="bg-blue-600"
-        />
-        <AdminBarChart
-          title="SOS Requests by Priority"
-          subtitle="Critical, high, medium, and low triage"
-          items={(charts.sos_by_priority || []).map((i) => ({
-            ...i,
-            colorClass:
-              i.priority === 'critical'
-                ? 'bg-rose-600'
-                : i.priority === 'high'
-                ? 'bg-orange-500'
-                : i.priority === 'medium'
-                ? 'bg-amber-500'
-                : 'bg-slate-400',
-          }))}
-        />
+      <div className="grid grid-cols-1 gap-4">
         <AdminBarChart
           title="Disasters by Type"
           subtitle="Registered disaster hazards on platform"
@@ -135,7 +108,7 @@ export function AdminOverviewSection({ onSelectSection }) {
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="text-sm font-bold text-[#172033]">Recent System Activity</h3>
-            <p className="text-xs text-[#5B6475]">Latest SOS alerts, assignments, and administrative updates</p>
+            <p className="text-xs text-[#5B6475]">Latest governance events, registrations, and administrative updates</p>
           </div>
           <button
             type="button"

@@ -76,23 +76,28 @@ Required headers on all authenticated routes:
     "camp_name": "Highland Heights Recreation Center",
     "notes": "Proceed immediately with medical kit.",
     "status": "assigned",
+    "assignment_status": "assigned",
+    "sos_status": "assigned",
     "assigned_by_name": "Camp Admin - Highland Heights",
     "assigned_at": "2026-12-09T17:35:00+00:00",
+    "responded_at": null,
+    "completed_at": null,
     "read_at": null,
     "is_unread": true,
     "created_at": "2026-12-09T17:35:00+00:00"
   }
   ```
-- `POST /api/volunteer/notifications/{notificationId}/read` — Marks single notification read and returns updated `unread_count`.
+  - `status` & `assignment_status` are synchronized **live** from `volunteer_assignments` (`assigned`, `accepted`, `in_progress`, `completed`, `cancelled`, `rejected`). Show **Start Duty** only when `status` is `assigned` or `accepted`; show `IN PROGRESS` badge + **Complete Duty** action when `status` is `in_progress` or `accepted`.
+- `POST /api/volunteer/notifications/{notificationId}/read` — Marks single notification read and returns updated `unread_count` + synced `notification`.
 - `POST /api/volunteer/notifications/read-all` — Marks all duty notifications read.
 
 ### D. Emergency Duty Execution & History
 - `GET /api/volunteer/assignments` — Lists active and completed emergency/camp assignments (includes nullable `emergency_request.latitude`, `longitude`, `navigation_url`, plus `location_name`, `required_resources`, `assistance_category`, `status`). Treat GPS and `navigation_url` as nullable in Android DTOs when an SOS lacks coordinates.
 - `GET /api/v1/emergency-alerts` & `GET /api/v1/emergency-alerts/{id}` — Authorized for all active co-assigned volunteers in `volunteer_assignments` (returns `assigned_volunteers[]` and `navigation_url`).
-- `POST /api/volunteer/assignments/{id}/start-duty` — Optional JSON `{ "note": "Arrived on scene" }`. Transitions assignment and SOS request to `in_progress` (reflected live on Affected Member tracking).
+- `POST /api/volunteer/assignments/{id}/start-duty` — Optional JSON `{ "note": "Arrived on scene" }`. Transitions `assigned`/`accepted` -> `in_progress` (and is idempotent `200 OK` if already `in_progress`; returns `422` for `completed`/`cancelled`/`rejected`). Always refresh both assignments and notifications after success.
 - `PATCH /api/assignments/{id}/accept` — Accept assignment (`accepted`).
 - `PATCH /api/assignments/{id}/reject` — Body `{ "rejection_reason": "..." }` (frees volunteer back to `available` and releases reserved camp inventory).
-- `PATCH /api/assignments/{id}/status` — Body `{ "status": "in_progress|completed|cancelled" }` (completion commits reserved inventory deductions; cancellation releases reserved inventory).
+- `PATCH /api/assignments/{id}/status` — Body `{ "status": "in_progress|completed|cancelled", "note": "..." }`. Use `{"status": "completed"}` for **Complete Duty** (commits reserved inventory deductions) and `cancelled` (releases reserved inventory); always refresh both notifications and assignments afterwards.
 
 ### E. Camp PIN Verification, Attendance & Field Reports
 - `GET /api/volunteer/pin` & `POST /api/volunteer/pin/regenerate` — Single-use 15-minute 6-digit PIN verified on arrival by Camp Admin.

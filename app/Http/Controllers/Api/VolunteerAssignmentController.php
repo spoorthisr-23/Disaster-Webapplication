@@ -484,6 +484,12 @@ class VolunteerAssignmentController extends Controller
         if ((int) $assignment->volunteer_id !== (int) $volunteer->volunteer_id) {
             return $this->errorResponse('You can only start duty for your own assignments.', 403);
         }
+        if ($assignment->status === 'in_progress') {
+            return $this->successResponse(
+                $this->formatAssignment($assignment),
+                'Emergency duty already in progress.'
+            );
+        }
         if (! in_array($assignment->status, ['assigned', 'accepted'], true)) {
             return $this->errorResponse("Cannot start duty for assignment in '{$assignment->status}' state.", 422);
         }
