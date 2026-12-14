@@ -533,9 +533,31 @@ class VolunteerAuthController extends Controller
 
         $filtered = $unreadOnly ? $all->whereNull('read_at')->values() : $all;
 
+        $assignmentIds = $filtered
+            ->map(fn ($n) => (int) ($n->data['assignment_id'] ?? 0))
+            ->filter(fn (int $id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        $assignmentsById = $assignmentIds !== []
+            ? VolunteerAssignment::with('emergencyRequest:id,status')
+                ->whereIn('id', $assignmentIds)
+                ->where('volunteer_id', $volunteer->volunteer_id)
+                ->get()
+                ->keyBy('id')
+            : collect();
+
         return $this->successResponse([
             'unread_count' => $unreadCount,
-            'notifications' => $filtered->map(fn ($n) => $this->dispatchService->formatNotification($n))->values(),
+            'notifications' => $filtered->map(function ($n) use ($assignmentsById) {
+                $assignmentId = (int) ($n->data['assignment_id'] ?? 0);
+
+                return $this->dispatchService->formatNotification(
+                    $n,
+                    $assignmentId > 0 ? $assignmentsById->get($assignmentId) : null
+                );
+            })->values(),
         ], 'Volunteer duty notifications retrieved.');
     }
 
@@ -567,8 +589,17 @@ class VolunteerAuthController extends Controller
             ->where('type', VolunteerDutyAssignedNotification::class)
             ->count();
 
+        $freshNotification = $notification->fresh();
+        $assignmentId = (int) ($freshNotification->data['assignment_id'] ?? 0);
+        $assignment = $assignmentId > 0
+            ? VolunteerAssignment::with('emergencyRequest:id,status')
+                ->where('id', $assignmentId)
+                ->where('volunteer_id', $volunteer->volunteer_id)
+                ->first()
+            : null;
+
         return $this->successResponse([
-            'notification' => $this->dispatchService->formatNotification($notification->fresh()),
+            'notification' => $this->dispatchService->formatNotification($freshNotification, $assignment),
             'unread_count' => $unreadCount,
         ], 'Notification marked as read.');
     }

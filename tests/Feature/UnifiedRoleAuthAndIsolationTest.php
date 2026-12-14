@@ -255,8 +255,8 @@ class UnifiedRoleAuthAndIsolationTest extends TestCase
         // Camp Head & Volunteer CANNOT access Organization Portal APIs even when organization_id matches
         foreach ([$campAToken, $volToken] as $nonOrgToken) {
             $this->asToken($nonOrgToken)->getJson('/api/organization/dashboard')->assertStatus(403);
-            $this->asToken($nonOrgToken)->getJson('/api/my-shelters')->assertStatus(403);
-            $this->asToken($nonOrgToken)->getJson('/api/my-resources')->assertStatus(403);
+            $this->asToken($nonOrgToken)->getJson('/api/organization/camps')->assertStatus(403);
+            $this->asToken($nonOrgToken)->getJson('/api/organization/sos-requests')->assertStatus(403);
         }
 
         // Organization & Volunteer CANNOT access Camp Admin or Main Admin APIs

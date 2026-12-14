@@ -52,6 +52,9 @@ Route::get('/migrate-setup', function () {
 });
 
 Route::fallback(function () {
+    if (request()->is('api') || request()->is('api/*')) {
+        return response()->json(['message' => 'API endpoint not found.'], 404);
+    }
     $indexPath = public_path('index.html');
     if (File::exists($indexPath)) {
         return response()->file($indexPath);

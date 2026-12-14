@@ -185,13 +185,15 @@ class VolunteerDispatchService
     }
 
     /**
-     * Format a VolunteerDutyAssignedNotification row consistently for volunteer mobile/API clients.
+     * Format a VolunteerDutyAssignedNotification row consistently for volunteer mobile/API clients,
+     * synchronizing live assignment status from the current VolunteerAssignment record when available.
      *
      * @return array<string, mixed>
      */
-    public function formatNotification(object $notification): array
+    public function formatNotification(object $notification, ?VolunteerAssignment $assignment = null): array
     {
         $data = is_array($notification->data) ? $notification->data : [];
+        $liveStatus = $assignment?->status ?? ($data['status'] ?? 'assigned');
 
         return [
             'id' => $notification->id,
@@ -213,9 +215,13 @@ class VolunteerDispatchService
             'camp_name' => $data['camp_name'] ?? null,
             'assistance_category' => $data['assistance_category'] ?? null,
             'notes' => $data['notes'] ?? null,
-            'status' => $data['status'] ?? 'assigned',
+            'status' => $liveStatus,
+            'assignment_status' => $liveStatus,
+            'sos_status' => $assignment?->emergencyRequest?->status,
             'assigned_by_name' => $data['assigned_by_name'] ?? null,
             'assigned_at' => $data['assigned_at'] ?? null,
+            'responded_at' => $assignment?->responded_at?->toIso8601String(),
+            'completed_at' => $assignment?->completed_at?->toIso8601String(),
             'read_at' => $notification->read_at?->toIso8601String(),
             'is_unread' => $notification->read_at === null,
             'created_at' => $notification->created_at?->toIso8601String(),

@@ -72,25 +72,19 @@ Route::middleware('auth:sanctum')->group(function () {
             ->middleware('limit.json:64');
     });
 
-    // Scoped queries for logged-in organization
-    Route::get('/my-shelters', [OrganizationController::class, 'myShelters']);
-    Route::get('/my-resources', [OrganizationController::class, 'myResources']);
+    // Scoped organization dashboard & resource endpoints (organization_id isolated)
 });
 
 // ==============================================================================
 // 2. ORGANIZATIONS (NGOS, HOSPITALS, DISASTER RESPONSE TEAMS)
 // ==============================================================================
 Route::get('/organizations', [OrganizationController::class, 'index']);
-Route::get('/organizations/{id}', [OrganizationController::class, 'show']);
-Route::post('/organizations', [OrganizationController::class, 'store']);
-Route::put('/organizations/{id}', [OrganizationController::class, 'update']);
 
 // ==============================================================================
 // 3. EMERGENCY REQUESTS & CITIZEN TRACKING
 // ==============================================================================
 Route::get('/emergency-requests', [EmergencyRequestController::class, 'index']);
 Route::get('/emergency-requests/track/{code}', [EmergencyRequestController::class, 'trackByCode']);
-Route::get('/emergency-requests/{id}', [EmergencyRequestController::class, 'show']);
 Route::post('/emergency-requests', [EmergencyRequestController::class, 'store']);
 Route::put('/emergency-requests/{id}', [EmergencyRequestController::class, 'update']);
 
@@ -98,24 +92,19 @@ Route::put('/emergency-requests/{id}', [EmergencyRequestController::class, 'upda
 // 4. DISASTER EVENTS
 // ==============================================================================
 Route::get('/disaster-events', [DisasterEventController::class, 'index']);
-Route::get('/disaster-events/{id}', [DisasterEventController::class, 'show']);
 Route::post('/disaster-events', [DisasterEventController::class, 'store']);
-Route::put('/disaster-events/{id}', [DisasterEventController::class, 'update']);
 Route::delete('/disaster-events/{id}', [DisasterEventController::class, 'destroy']);
-Route::view('/disaster-test', 'disaster-test');
 
 // ==============================================================================
 // 5. INCIDENT REPORTS
 // ==============================================================================
 Route::get('/incident-reports', [IncidentReportController::class, 'index']);
-Route::get('/incident-reports/{id}', [IncidentReportController::class, 'show']);
 Route::post('/incident-reports', [IncidentReportController::class, 'store']);
 
 // ==============================================================================
 // 6. WAREHOUSE RESOURCES
 // ==============================================================================
 Route::get('/resources', [ResourceController::class, 'index']);
-Route::get('/resources/{id}', [ResourceController::class, 'show']);
 Route::post('/resources', [ResourceController::class, 'store']);
 Route::put('/resources/{id}', [ResourceController::class, 'update']);
 
@@ -123,22 +112,18 @@ Route::put('/resources/{id}', [ResourceController::class, 'update']);
 // 7. AID DISTRIBUTIONS
 // ==============================================================================
 Route::get('/distributions', [DistributionController::class, 'index']);
-Route::get('/distributions/{id}', [DistributionController::class, 'show']);
 Route::post('/distributions', [DistributionController::class, 'store']);
 
 // ==============================================================================
 // 8. SHELTERS
 // ==============================================================================
 Route::get('/shelters', [ShelterController::class, 'index']);
-Route::get('/shelters/{id}', [ShelterController::class, 'show']);
 Route::post('/shelters', [ShelterController::class, 'store']);
-Route::put('/shelters/{id}', [ShelterController::class, 'update']);
 
 // ==============================================================================
 // 9. VOLUNTEERS
 // ==============================================================================
 Route::get('/volunteers', [VolunteerController::class, 'index']);
-Route::get('/volunteers/{id}', [VolunteerController::class, 'show']);
 Route::post('/volunteers', [VolunteerController::class, 'store']);
 Route::put('/volunteers/{id}', [VolunteerController::class, 'update']);
 
@@ -146,9 +131,6 @@ Route::put('/volunteers/{id}', [VolunteerController::class, 'update']);
 // 10. RELIEF REQUESTS
 // ==============================================================================
 Route::get('/relief-requests', [ReliefRequestController::class, 'index']);
-Route::get('/relief-requests/{id}', [ReliefRequestController::class, 'show']);
-Route::post('/relief-requests', [ReliefRequestController::class, 'store']);
-Route::put('/relief-requests/{id}', [ReliefRequestController::class, 'update']);
 
 // ==============================================================================
 // 11. ANDROID VOLUNTEER AUTHENTICATION & SELF-SERVICE
@@ -271,14 +253,6 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'admin'])->group(function ()
     Route::get('/disasters', [\App\Http\Controllers\AdminController::class, 'disasters']);
     Route::post('/disasters', [\App\Http\Controllers\AdminController::class, 'storeDisaster']);
     Route::put('/disasters/{id}', [\App\Http\Controllers\AdminController::class, 'updateDisaster']);
-
-    Route::get('/sos-requests', [\App\Http\Controllers\AdminController::class, 'sosRequests']);
-    Route::get('/sos-requests/{id}/nearby-volunteers', [\App\Http\Controllers\AdminController::class, 'nearbyVolunteersForSos']);
-    Route::get('/sos-requests/{id}', [\App\Http\Controllers\AdminController::class, 'showSosRequest']);
-    Route::patch('/sos-requests/{id}', [\App\Http\Controllers\AdminController::class, 'updateSosRequest']);
-
-    Route::get('/rescue-coordination', [\App\Http\Controllers\AdminController::class, 'rescueCoordination']);
-    Route::post('/rescue-coordination/assign', [\App\Http\Controllers\AdminController::class, 'assignRescueVolunteer']);
 
     Route::get('/camps', [\App\Http\Controllers\AdminController::class, 'camps']);
     Route::post('/camps', [\App\Http\Controllers\AdminController::class, 'storeCamp'])->middleware('limit.json:64');

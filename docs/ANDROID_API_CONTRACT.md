@@ -506,8 +506,10 @@ Ranks eligible volunteers from lowest to highest `Total Estimated Delivery Time 
 - `delivery_estimate_status` (`"estimate_available" | "estimate_unavailable"`), `recommendation_rank` (`int?`)
 - Volunteers with missing/unavailable road or collection estimates report `delivery_estimate_status: "estimate_unavailable"` (`total_estimated_delivery_time_* = null`) and sort strictly after volunteers with complete delivery estimates.
 
-### 4.13 Unified Volunteer Dashboard & Duty Assignment DTO (Phases 8–9)
+### 4.13 Unified Volunteer Dashboard, Duty Notification Sync & Assignment DTO (Phases 8–9)
 - `GET /api/volunteer/dashboard` (`data.assignments[]`) and `GET /api/volunteer/assignments` (`data[]`) share the exact same assignment serializer (`VolunteerDispatchService::formatAssignment()`), guaranteeing `emergency_request.tracking_code`, `latitude`, `longitude`, `location_name`, `navigation_url`, and `required_resources` are present in both responses.
+- `GET /api/volunteer/notifications` (and `POST /api/volunteer/notifications/{notificationId}/read`) batch-loads the live `volunteer_assignments` and linked `emergency_requests` records so `status` reflects the real-time assignment lifecycle (`assigned` -> `accepted` -> `in_progress` -> `completed` / `cancelled` / `rejected`) instead of a stale notification snapshot, while also exposing additive `assignment_status`, `sos_status`, `responded_at`, and `completed_at` fields.
+- `POST /api/volunteer/assignments/{id}/start-duty` is **idempotent** for assignments already in `in_progress` (`200 OK` with `"Emergency duty already in progress."`), returning `422` only for invalid/terminal states (`completed`, `cancelled`, `rejected`).
 - Transitioning an assignment to `completed` or `cancelled` via `PATCH /api/assignments/{id}/status` resets `volunteer.is_available = true`, `assignment_status = "available"`, and `current_activity = null`, while syncing linked SOS status (`resolved` or `pending`) in `GET /api/v1/sos-requests/{trackingCode}`.
 
 ---
