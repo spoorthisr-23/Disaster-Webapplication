@@ -509,7 +509,7 @@ class ResourceCollectionService
     {
         $remainingByInvId = [];
         foreach ($inventories as $inv) {
-            $remainingByInvId[$inv->id] = max(0, (int) $inv->quantity);
+            $remainingByInvId[$inv->id] = $inv->availableQuantity();
         }
 
         $fulfilledCount = 0;
@@ -584,7 +584,7 @@ class ResourceCollectionService
         ];
     }
 
-    private function matchesResourceItem(string $requestedKey, string $itemName, string $category): bool
+    public function matchesResourceItem(string $requestedKey, string $itemName, string $category): bool
     {
         $haystack = strtolower(trim($itemName . ' ' . $category));
         if ($haystack === '' || $requestedKey === '') {

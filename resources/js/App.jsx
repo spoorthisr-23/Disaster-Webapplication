@@ -33,8 +33,13 @@ function resolveDefaultPathForUser(u) {
 export function App() {
   const [user, setUser] = useState(() => {
     try {
+      const token = localStorage.getItem('auth_token');
       const stored = localStorage.getItem('auth_user');
-      return stored ? JSON.parse(stored) : null;
+      if (!token || !stored) {
+        localStorage.removeItem('auth_user');
+        return null;
+      }
+      return JSON.parse(stored);
     } catch {
       return null;
     }
@@ -51,10 +56,7 @@ export function App() {
   });
 
   const [orgActiveSection, setOrgActiveSection] = useState('overview');
-  const [adminSection, setAdminSection] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('demo') === 'bengaluru' ? 'simulation' : 'overview';
-  });
+  const [adminSection, setAdminSection] = useState('overview');
   const [campSection, setCampSection] = useState('overview');
   const [campUnreadCount, setCampUnreadCount] = useState(0);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -63,31 +65,50 @@ export function App() {
     return window.location.pathname === '/login';
   });
 
-  // Keep stored user profile synced on page reload without colliding with fresh login
+  // Keep stored user profile synced on dashboard load and clear expired/401 sessions automatically
   useEffect(() => {
+    const handleUnauthorized = () => {
+      localStorage.removeItem('auth_token');
+      localStorage.removeItem('auth_user');
+      setCampUnreadCount(0);
+      setUser(null);
+      setIsAuthView(true);
+      if (window.location.pathname !== '/login') {
+        window.history.replaceState({}, '', '/login');
+      }
+    };
+
+    window.addEventListener('auth:unauthorized', handleUnauthorized);
+
     const token = localStorage.getItem('auth_token');
-    if (!token) return;
+    if (!token || isAuthView) {
+      return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
+    }
+
     let cancelled = false;
-    const timer = setTimeout(() => {
-      api
-        .getMe()
-        .then((res) => {
-          if (cancelled || !res?.user) return;
-          localStorage.setItem('auth_user', JSON.stringify(res.user));
-          setUser(res.user);
-          setActiveTab((prev) =>
-            ['dashboard', 'camp_admin', 'admin', 'organization'].includes(prev)
-              ? resolveDefaultTabForUser(res.user)
-              : prev
-          );
-        })
-        .catch(() => {});
-    }, 1500);
+    api
+      .getMe()
+      .then((res) => {
+        if (cancelled || !res?.user) return;
+        localStorage.setItem('auth_user', JSON.stringify(res.user));
+        setUser(res.user);
+        setActiveTab((prev) =>
+          ['dashboard', 'camp_admin', 'admin', 'organization'].includes(prev)
+            ? resolveDefaultTabForUser(res.user)
+            : prev
+        );
+      })
+      .catch((err) => {
+        if (!cancelled && err?.status === 401) {
+          handleUnauthorized();
+        }
+      });
+
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      window.removeEventListener('auth:unauthorized', handleUnauthorized);
     };
-  }, []);
+  }, [isAuthView]);
 
   // Listen to popstate for back/forward browser button navigation
   useEffect(() => {
@@ -105,6 +126,7 @@ export function App() {
 
   const handleCloseLogin = () => {
     setIsAuthView(false);
+    setActiveTab('dashboard');
     window.history.pushState({}, '', '/');
   };
 
@@ -145,8 +167,8 @@ export function App() {
     }
   };
 
-  // Standalone, clean full-screen Login page without navbar/tabs
-  if (isAuthView && !user) {
+  // Standalone, clean full-screen Login page whenever /login is open (even if an older session exists)
+  if (isAuthView) {
     return <LoginView onLoginSuccess={handleLoginSuccess} onCancel={handleCloseLogin} />;
   }
 
@@ -186,7 +208,6 @@ export function App() {
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           adminSection={adminSection}
           campSection={campSection}
-          orgActiveSection={orgActiveSection}
         />
 
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -230,19 +251,6 @@ export function App() {
             <p className="mt-0.5 text-[11px]">
               Connected to Live MySQL Database (<code>disaster_relief_db</code>) &amp; Edge API Backend
             </p>
-            {activeTab === 'admin' && user?.role === 'admin' && (
-              <div className="mt-2">
-                <button
-                  type="button"
-                  onClick={() => setAdminSection(adminSection === 'simulation' ? 'overview' : 'simulation')}
-                  className="text-[11px] font-medium text-[#5B6475] hover:text-blue-700 underline cursor-pointer"
-                >
-                  {adminSection === 'simulation'
-                    ? 'Exit Dev Demo & Return to Dashboard Overview'
-                    : 'Dev / Demo Utility: Open Bengaluru Simulation'}
-                </button>
-              </div>
-            )}
           </div>
         </footer>
       </div>

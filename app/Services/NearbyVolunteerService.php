@@ -55,6 +55,11 @@ class NearbyVolunteerService
      */
     public function findNearbyForSos(EmergencyRequest $sos, User $actor, array $options = []): array
     {
+        $sosStatus = strtolower(trim((string) $sos->status));
+        if (in_array($sosStatus, ['resolved', 'fulfilled', 'completed', 'rejected', 'cancelled'], true)) {
+            throw new \InvalidArgumentException("Cannot search or recommend volunteers for a {$sosStatus} SOS request.");
+        }
+
         if (! $this->hasValidCoords($sos->latitude, $sos->longitude)) {
             throw new \InvalidArgumentException('This emergency SOS request does not have valid GPS coordinates.');
         }
@@ -87,18 +92,36 @@ class NearbyVolunteerService
         /** @var EmergencyRequest|null $sos */
         $sos = $options['emergency_request'] ?? null;
 
-        $collected = $this->collectEligibleCandidates($targetLat, $targetLng, $actor, $params, $sos, $options);
-        $routeStats = $this->enrichCandidatesWithRoadRoutes($collected['candidates'], $targetLat, $targetLng, $params['limit']);
+        $expansionSteps = $this->buildRadiusSteps($params['radius_km'], $params['max_radius_km'], $params['expand_radius']);
+        $evaluatedSteps = [];
+        $activeParams = $params;
+        $collected = null;
+
+        foreach ($expansionSteps as $stepRadius) {
+            $evaluatedSteps[] = $stepRadius;
+            $activeParams = array_merge($params, ['radius_km' => $stepRadius]);
+            $collected = $this->collectEligibleCandidates($targetLat, $targetLng, $actor, $activeParams, $sos, $options);
+
+            if ($collected['candidates'] !== []) {
+                break;
+            }
+        }
+
+        $activeParams['initial_radius_km'] = $params['radius_km'];
+        $activeParams['radius_expanded'] = $activeParams['radius_km'] > $params['radius_km'];
+        $activeParams['expansion_steps'] = $evaluatedSteps;
+
+        $routeStats = $this->enrichCandidatesWithRoadRoutes($collected['candidates'], $targetLat, $targetLng, $activeParams['limit']);
 
         $collectionPlan = $this->resourceCollectionService->resolveCollectionPlan($sos, $actor, $targetLat, $targetLng, $options);
         $withCollection = $this->resourceCollectionService->estimateForVolunteers($routeStats['candidates'], $collectionPlan);
         $deliveryStats = $this->applySmartDeliveryTotals($withCollection);
-        $rankingResult = $this->rankAndRecommendCandidates($deliveryStats['candidates'], $params['limit']);
+        $rankingResult = $this->rankAndRecommendCandidates($deliveryStats['candidates'], $activeParams['limit']);
 
         return $this->formatNearbyResponse(
             $targetLat,
             $targetLng,
-            $params,
+            $activeParams,
             $sos,
             $collected['camp_context'],
             $collected['stats'],
@@ -110,8 +133,27 @@ class NearbyVolunteerService
     }
 
     /**
+     * @return array<int, float>
+     */
+    private function buildRadiusSteps(float $initialRadius, float $maxRadius, bool $expandRadius): array
+    {
+        if (! $expandRadius) {
+            return [$initialRadius];
+        }
+
+        $steps = [$initialRadius];
+        foreach ([100.0, 150.0, 200.0] as $tier) {
+            if ($tier > $initialRadius && $tier <= $maxRadius) {
+                $steps[] = $tier;
+            }
+        }
+
+        return array_values(array_unique($steps));
+    }
+
+    /**
      * @param  array<string, mixed>  $options
-     * @return array{radius_km: float, freshness_minutes: int, limit: int, skill_filter: ?string, now: CarbonInterface, fresh_cutoff: CarbonInterface}
+     * @return array{radius_km: float, max_radius_km: float, expand_radius: bool, freshness_minutes: int, limit: int, skill_filter: ?string, now: CarbonInterface, fresh_cutoff: CarbonInterface}
      */
     private function resolveQueryParams(array $options): array
     {
@@ -120,6 +162,7 @@ class NearbyVolunteerService
         $radiusKm = isset($options['radius_km']) && $options['radius_km'] !== null
             ? min($maxRadius, max(1.0, (float) $options['radius_km']))
             : $defaultRadius;
+        $expandRadius = filter_var($options['expand_radius'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
         $configuredFreshness = max(1, (int) config('disaster.volunteer_location_freshness_minutes', 30));
         $freshnessMinutes = isset($options['freshness_minutes']) && $options['freshness_minutes'] !== null
@@ -139,6 +182,8 @@ class NearbyVolunteerService
 
         return [
             'radius_km' => $radiusKm,
+            'max_radius_km' => $maxRadius,
+            'expand_radius' => $expandRadius,
             'freshness_minutes' => $freshnessMinutes,
             'limit' => $limit,
             'skill_filter' => $skillFilter,
@@ -376,11 +421,18 @@ class NearbyVolunteerService
             ],
             'criteria' => [
                 'radius_km' => $params['radius_km'],
+                'search_radius_km' => $params['radius_km'],
+                'initial_radius_km' => $params['initial_radius_km'] ?? $params['radius_km'],
+                'radius_expanded' => (bool) ($params['radius_expanded'] ?? false),
+                'expansion_steps' => $params['expansion_steps'] ?? [$params['radius_km']],
                 'freshness_minutes' => $params['freshness_minutes'],
                 'cutoff_at' => $params['fresh_cutoff']->toIso8601String(),
                 'skill_filter' => $params['skill_filter'],
                 'routing_provider' => $this->routingProvider->providerName(),
+                'live_traffic_supported' => false,
                 'ranking_strategy' => 'smart_total_delivery_time',
+                'delivery_time_formula' => 'road_travel_time (volunteer -> sos) + resource_collection_time (volunteer -> collection_camp + handling)',
+                'sequential_response_formula' => 'volunteer -> collection_camp + handling + collection_camp -> sos (available in total_estimated_response_minutes)',
                 'total_candidates_checked' => $stats['total_candidates'],
                 'excluded_unavailable' => $stats['excluded_unavailable'],
                 'excluded_missing_coordinates' => $stats['excluded_missing_coords'],

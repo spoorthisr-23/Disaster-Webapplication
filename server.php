@@ -40,7 +40,7 @@ if ($realFile && $realPublic && str_starts_with($realFile, $realPublic)) {
 }
 
 // 2. Delegate all API, OpenAPI documentation, Sanctum, health, and Blade routes to Laravel
-if (preg_match('#^/(api|docs|sanctum|up|security-demo|migrate-setup)(/|$)#', $uri)) {
+if (preg_match('#^/(api|docs|sanctum|up|security-demo|migrate-setup|volunteer/reset-password)(/|$)#', $uri)) {
     require $publicDir . '/index.php';
     exit(0);
 }

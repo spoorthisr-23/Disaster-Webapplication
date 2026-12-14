@@ -13,6 +13,7 @@ use App\Http\Requests\Organization\StoreOrgCampRequest;
 use App\Http\Requests\Organization\StoreOrgVolunteerRequest;
 use App\Http\Requests\Organization\UpdateOrgCampRequest;
 use App\Http\Requests\Organization\UpdateOrgProfileRequest;
+use App\Http\Requests\Organization\UpdateOrgSosStatusRequest;
 use App\Models\CampInventory;
 use App\Models\DisasterEvent;
 use App\Models\Organization;
@@ -26,6 +27,8 @@ use App\Models\VolunteerAssignment;
 use App\Models\VolunteerAttendance;
 use App\Models\Distribution;
 use App\Models\EmergencyRequest;
+use App\Services\EmergencyAlertService;
+use App\Services\InventoryReservationService;
 use App\Services\NearbyVolunteerService;
 use App\Services\SimulationScenarioService;
 use App\Services\SupplyRequestService;
@@ -610,7 +613,7 @@ class OrganizationController extends Controller
         $org = $this->resolveOrganization($request);
         $volunteer = Volunteer::findOrFail($id);
 
-        if ($volunteer->organization_id !== null && (int) $volunteer->organization_id !== (int) $org->id) {
+        if ($volunteer->organization_id === null || (int) $volunteer->organization_id !== (int) $org->id) {
             return response()->json(['message' => 'This volunteer belongs to a different organization.'], 403);
         }
 
@@ -989,22 +992,52 @@ class OrganizationController extends Controller
             return response()->json(['message' => 'Resource does not belong to your organization.'], 403);
         }
 
+        if (! empty($validated['distributed_by_volunteer_id'])) {
+            $volunteer = Volunteer::find((int) $validated['distributed_by_volunteer_id']);
+            if (! $volunteer || (int) ($volunteer->organization_id ?? 0) !== (int) $org->id) {
+                return response()->json(['message' => 'Volunteer does not belong to your organization.'], 403);
+            }
+        }
+
         $validated['organization_id'] = $org->id;
         $validated['distributed_at'] = now();
 
-        $distribution = DB::transaction(function () use ($validated) {
-            if ($validated['delivery_status'] === 'completed') {
-                $resource = Resource::where('resource_id', $validated['resource_id'])
-                    ->lockForUpdate()
-                    ->firstOrFail();
+        try {
+            $distribution = DB::transaction(function () use ($validated) {
+                if ($validated['delivery_status'] === 'completed') {
+                    $resource = Resource::where('resource_id', $validated['resource_id'])
+                        ->lockForUpdate()
+                        ->firstOrFail();
 
-                $resource->quantity_available = max(0, (int) $resource->quantity_available - (int) $validated['quantity_distributed']);
-                $resource->last_updated = now();
-                $resource->save();
-            }
+                    $alreadyCompleted = Distribution::where('organization_id', $validated['organization_id'])
+                        ->where('request_id', $validated['request_id'])
+                        ->where('resource_id', $validated['resource_id'])
+                        ->where('delivery_status', 'completed')
+                        ->lockForUpdate()
+                        ->exists();
 
-            return Distribution::create($validated);
-        });
+                    if ($alreadyCompleted) {
+                        throw new \RuntimeException('Duplicate completed distribution detected for this request and resource.');
+                    }
+
+                    if ((int) $validated['quantity_distributed'] > (int) $resource->quantity_available) {
+                        throw new \InvalidArgumentException(
+                            "Insufficient organization stock ({$resource->quantity_available} {$resource->unit} available)."
+                        );
+                    }
+
+                    $resource->quantity_available = max(0, (int) $resource->quantity_available - (int) $validated['quantity_distributed']);
+                    $resource->last_updated = now();
+                    $resource->save();
+                }
+
+                return Distribution::create($validated);
+            });
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
 
         return response()->json([
             'message' => 'Distribution dispatch logged successfully.',
@@ -1529,7 +1562,7 @@ class OrganizationController extends Controller
         $org = $this->resolveOrganization($request);
         $orgId = (int) $org->id;
 
-        $requests = EmergencyRequest::with(['shelter', 'assignedVolunteer', 'assignments.volunteer'])
+        $requests = EmergencyRequest::with(['shelter', 'assignedVolunteer', 'assignments.volunteer', 'assignments.assignedByUser'])
             ->where(function ($q) use ($orgId) {
                 $q->where('organization_id', $orgId)
                     ->orWhereHas('shelter', fn ($sq) => $sq->where('organization_id', $orgId));
@@ -1537,44 +1570,170 @@ class OrganizationController extends Controller
             ->whereNotIn('request_type', ['shelter_expansion', 'new_shelter_request'])
             ->orderByDesc('id')
             ->get()
-            ->map(function ($r) use ($dispatchService) {
-                return [
-                    'id' => $r->id,
-                    'tracking_code' => $r->request_number,
-                    'simulation_code' => $r->simulation_code,
-                    'is_simulation' => (bool) ($r->is_simulation ?? false),
-                    'emergency_type' => $r->emergency_type ?? $r->request_type,
-                    'description' => $r->description,
-                    'location_name' => $r->location_name,
-                    'latitude' => $r->latitude !== null ? (float) $r->latitude : null,
-                    'longitude' => $r->longitude !== null ? (float) $r->longitude : null,
-                    'people_affected' => (int) ($r->people_affected ?? 1),
-                    'priority' => $r->priority,
-                    'status' => $r->status,
-                    'required_resources' => $r->required_resources ?? [],
-                    'shelter_id' => $r->shelter_id,
-                    'camp_name' => $r->shelter?->shelter_name,
-                    'camp_code' => $r->shelter?->simulation_code,
-                    'assigned_volunteers' => $r->assignments
-                        ->where('assignment_type', 'emergency_request')
-                        ->whereIn('status', ['assigned', 'accepted', 'in_progress', 'completed'])
-                        ->map(fn ($a) => [
-                            'assignment_id' => $a->id,
-                            'volunteer_id' => $a->volunteer_id,
-                            'volunteer_code' => $a->volunteer?->volunteer_code ?? ('VOL-' . $a->volunteer_id),
-                            'name' => $a->volunteer?->name,
-                            'assistance_category' => $a->assistance_category,
-                            'status' => $a->status,
-                        ])->values()->all(),
-                    'assistance_fulfillment' => $dispatchService->computeAssistanceFulfillment($r),
-                    'created_at' => $r->created_at?->toIso8601String(),
-                ];
-            })->values();
+            ->map(fn (EmergencyRequest $r) => $this->formatOrgSosPayload($r, $dispatchService))
+            ->values();
 
         return response()->json([
             'organization' => ['id' => $org->id, 'name' => $org->name],
             'sos_requests' => $requests,
         ]);
+    }
+
+    /**
+     * Update the lifecycle status of an organization-owned SOS request.
+     */
+    public function updateSosStatus(
+        UpdateOrgSosStatusRequest $request,
+        int $id,
+        EmergencyAlertService $alertService,
+        InventoryReservationService $reservationService,
+        VolunteerDispatchService $dispatchService
+    ): JsonResponse {
+        $org = $this->resolveOrganization($request);
+        $sos = EmergencyRequest::with(['shelter', 'assignments.volunteer'])->find($id);
+
+        if (! $sos || in_array($sos->request_type, ['shelter_expansion', 'new_shelter_request'], true)) {
+            return response()->json(['message' => 'Emergency SOS request not found.'], 404);
+        }
+
+        $sosOrgId = (int) ($sos->organization_id ?? $sos->shelter?->organization_id ?? 0);
+        if ($sosOrgId !== (int) $org->id) {
+            return response()->json(['message' => 'This SOS request belongs to another organization.'], 403);
+        }
+
+        $validated = $request->validated();
+        $targetStatus = strtolower(trim((string) $validated['status']));
+        $note = isset($validated['note']) && trim((string) $validated['note']) !== ''
+            ? trim((string) $validated['note'])
+            : null;
+        $actor = $request->user();
+
+        try {
+            $updated = DB::transaction(function () use ($sos, $targetStatus, $note, $actor, $org, $alertService, $reservationService) {
+                $result = $targetStatus === 'cancelled'
+                    ? $alertService->cancelAlert($sos, (int) $actor->id, $note ?? "Cancelled by Organization Admin ({$org->name}).")
+                    : $alertService->transitionStatus($sos, $targetStatus, (int) $actor->id, $note ?? "Status updated to {$targetStatus} by Organization Admin ({$org->name}).");
+
+                if (in_array($targetStatus, ['cancelled', 'rejected', 'resolved'], true)) {
+                    $activeAssignments = VolunteerAssignment::with('volunteer')
+                        ->where('emergency_request_id', $sos->id)
+                        ->where('assignment_type', 'emergency_request')
+                        ->whereIn('status', ['assigned', 'accepted', 'in_progress'])
+                        ->lockForUpdate()
+                        ->get();
+
+                    foreach ($activeAssignments as $assignment) {
+                        if ($targetStatus === 'resolved') {
+                            $reservationService->commitForAssignment($assignment, $actor, "SOS {$sos->request_number} marked resolved by Organization Admin");
+                            $assignment->update([
+                                'status' => 'completed',
+                                'completed_at' => now(),
+                            ]);
+                        } else {
+                            $reservationService->releaseForAssignment($assignment, $actor, "SOS {$sos->request_number} marked {$targetStatus} by Organization Admin");
+                            $assignment->update([
+                                'status' => 'cancelled',
+                                'completed_at' => now(),
+                                'rejection_reason' => $note ?? "SOS {$targetStatus} by Organization Admin.",
+                            ]);
+                        }
+
+                        $vol = $assignment->volunteer;
+                        if ($vol) {
+                            $stillBusy = VolunteerAssignment::where('volunteer_id', $vol->volunteer_id)
+                                ->where('assignment_type', 'emergency_request')
+                                ->whereIn('status', ['assigned', 'accepted', 'in_progress'])
+                                ->exists();
+                            if (! $stillBusy) {
+                                $vol->update([
+                                    'is_available' => true,
+                                    'assignment_status' => 'available',
+                                    'current_activity' => null,
+                                ]);
+                            }
+                        }
+                    }
+                }
+
+                return $result->fresh(['shelter', 'assignedVolunteer', 'assignments.volunteer', 'assignments.assignedByUser']);
+            });
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'message' => "SOS request {$updated->request_number} updated to {$updated->status}.",
+            'sos_request' => $this->formatOrgSosPayload($updated, $dispatchService),
+        ]);
+    }
+
+    /**
+     * Format an EmergencyRequest consistently for Organization SOS & Rescue Coordination endpoints.
+     *
+     * @return array<string, mixed>
+     */
+    private function formatOrgSosPayload(EmergencyRequest $r, VolunteerDispatchService $dispatchService): array
+    {
+        $normalizedStatus = strtolower(trim((string) $r->status));
+        $isTerminal = in_array($normalizedStatus, ['resolved', 'fulfilled', 'completed', 'rejected', 'cancelled'], true);
+        $isResolved = in_array($normalizedStatus, ['resolved', 'fulfilled', 'completed'], true);
+
+        $emergencyAssignments = $r->assignments
+            ->where('assignment_type', 'emergency_request')
+            ->sortByDesc('id');
+
+        $activeAssignments = ! $isTerminal
+            ? $emergencyAssignments->whereIn('status', ['assigned', 'accepted', 'in_progress'])
+            : collect();
+
+        return [
+            'id' => $r->id,
+            'tracking_code' => $r->request_number,
+            'simulation_code' => $r->simulation_code,
+            'is_simulation' => (bool) ($r->is_simulation ?? false),
+            'emergency_type' => $r->emergency_type ?? $r->request_type,
+            'description' => $r->description,
+            'location_name' => $r->location_name,
+            'latitude' => $r->latitude !== null ? (float) $r->latitude : null,
+            'longitude' => $r->longitude !== null ? (float) $r->longitude : null,
+            'people_affected' => (int) ($r->people_affected ?? 1),
+            'priority' => $r->priority,
+            'status' => $r->status,
+            'is_terminal' => $isTerminal,
+            'is_resolved' => $isResolved,
+            'required_resources' => $r->required_resources ?? [],
+            'shelter_id' => $r->shelter_id,
+            'camp_name' => $r->shelter?->shelter_name,
+            'camp_code' => $r->shelter?->simulation_code,
+            'assigned_volunteers' => $activeAssignments
+                ->map(fn ($a) => [
+                    'assignment_id' => $a->id,
+                    'volunteer_id' => $a->volunteer_id,
+                    'volunteer_code' => $a->volunteer?->volunteer_code ?? ('VOL-' . $a->volunteer_id),
+                    'name' => $a->volunteer?->name,
+                    'assistance_category' => $a->assistance_category,
+                    'status' => $a->status,
+                ])->values()->all(),
+            'assignment_history' => $emergencyAssignments
+                ->map(fn ($a) => [
+                    'id' => $a->id,
+                    'volunteer_id' => $a->volunteer_id,
+                    'volunteer_code' => $a->volunteer?->volunteer_code ?? ('VOL-' . $a->volunteer_id),
+                    'volunteer_name' => $a->volunteer?->name,
+                    'volunteer_phone' => $a->volunteer?->phone,
+                    'assistance_category' => $a->assistance_category,
+                    'status' => $a->status,
+                    'notes' => $a->notes,
+                    'rejection_reason' => $a->rejection_reason,
+                    'assigned_by_name' => $a->assignedByUser?->name,
+                    'assigned_at' => $a->assigned_at?->toIso8601String(),
+                    'responded_at' => $a->responded_at?->toIso8601String(),
+                    'completed_at' => $a->completed_at?->toIso8601String(),
+                ])->values()->all(),
+            'assistance_fulfillment' => $dispatchService->computeAssistanceFulfillment($r),
+            'created_at' => $r->created_at?->toIso8601String(),
+            'updated_at' => $r->updated_at?->toIso8601String(),
+        ];
     }
 
     /**
@@ -1630,7 +1789,7 @@ class OrganizationController extends Controller
             return response()->json(['message' => 'Volunteer not found.'], 404);
         }
 
-        if ($volunteer->organization_id !== null && (int) $volunteer->organization_id !== (int) $org->id) {
+        if ($volunteer->organization_id === null || (int) $volunteer->organization_id !== (int) $org->id) {
             return response()->json(['message' => 'This volunteer belongs to another organization.'], 403);
         }
 

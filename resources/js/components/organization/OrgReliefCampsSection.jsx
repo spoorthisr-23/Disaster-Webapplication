@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api';
 import { StatusBadge } from '../StatusBadge';
-import { OrganizationMapView } from '../OrganizationMapView';
 import {
   Clock,
   Edit3,
@@ -38,7 +37,7 @@ export function OrgReliefCampsSection({
   onOpenCapacityRequest,
   onUpdated,
 }) {
-  const [subTab, setSubTab] = useState('directory'); // directory | map | capacity_requests
+  const [subTab, setSubTab] = useState('directory'); // directory | capacity_requests
   const [camps, setCamps] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -207,7 +206,7 @@ export function OrgReliefCampsSection({
           </div>
         </div>
 
-        {/* Sub-tabs: Directory | Map View | Capacity Requests */}
+        {/* Sub-tabs: Directory | Capacity Requests */}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -219,18 +218,6 @@ export function OrgReliefCampsSection({
             }`}
           >
             Camp Directory ({camps.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('map')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold cursor-pointer border ${
-              subTab === 'map'
-                ? 'bg-blue-600 text-white border-blue-600'
-                : 'bg-slate-50 text-[#5B6475] border-[#D8DEE8] hover:text-[#172033]'
-            }`}
-          >
-            <MapPin className="w-3.5 h-3.5" />
-            <span>Camp Locations Map</span>
           </button>
           <button
             type="button"
@@ -382,14 +369,6 @@ export function OrgReliefCampsSection({
               })}
             </div>
           )
-        )}
-
-        {subTab === 'map' && (
-          <OrganizationMapView
-            mapData={dashboardData?.map_data}
-            organization={dashboardData?.organization}
-            onClose={() => setSubTab('directory')}
-          />
         )}
 
         {subTab === 'capacity_requests' && (

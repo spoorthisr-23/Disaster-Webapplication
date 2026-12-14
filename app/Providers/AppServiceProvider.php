@@ -77,6 +77,12 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinutes(10, 3)->by('vol-reset:' . $request->ip() . '|' . $identifier);
         });
 
+        RateLimiter::for('volunteer-reset-submit', function (Request $request) {
+            $email = strtolower((string) ($request->input('email') ?? ''));
+
+            return Limit::perMinutes(10, 5)->by('vol-reset-submit:' . $request->ip() . '|' . $email);
+        });
+
         RateLimiter::for('camp-verify', function (Request $request) {
             $actor = $request->user()?->id ?? $request->ip();
 
@@ -181,7 +187,7 @@ class AppServiceProvider extends ServiceProvider
                 return true;
             }
 
-            if (filter_var(env('OPENAPI_DOCS_ENABLED', false), FILTER_VALIDATE_BOOL)) {
+            if (filter_var(config('scramble.docs_enabled', false), FILTER_VALIDATE_BOOL)) {
                 return true;
             }
 

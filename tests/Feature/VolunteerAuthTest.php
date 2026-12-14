@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Notifications\VolunteerResetPasswordNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class VolunteerAuthTest extends TestCase
@@ -132,8 +134,10 @@ class VolunteerAuthTest extends TestCase
             ->assertJsonPath('success', false);
     }
 
-    public function test_volunteer_forgot_and_reset_password_otp_flow(): void
+    public function test_volunteer_forgot_and_reset_password_link_flow(): void
     {
+        Notification::fake();
+
         $reg = $this->postJson('/api/volunteer/register', [
             'name' => 'Vikram Das',
             'email' => 'vikram@example.org',
@@ -146,21 +150,29 @@ class VolunteerAuthTest extends TestCase
 
         $forgot = $this->postJson('/api/volunteer/forgot-password', [
             'identifier' => $volunteerCode,
-        ])->assertStatus(200)->assertJsonPath('success', true);
+        ])->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.expires_in_minutes', 60);
 
-        $otp = $forgot->json('data.debug_otp');
-        $this->assertMatchesRegularExpression('/^\d{6}$/', (string) $otp);
+        $this->assertNull($forgot->json('data.debug_otp'));
+
+        $user = User::where('email', 'vikram@example.org')->firstOrFail();
+        $capturedToken = null;
+        Notification::assertSentTo($user, VolunteerResetPasswordNotification::class, function ($notification) use (&$capturedToken) {
+            $capturedToken = $notification->token;
+            return is_string($capturedToken) && strlen($capturedToken) >= 20;
+        });
 
         $this->postJson('/api/volunteer/reset-password', [
-            'identifier' => $volunteerCode,
-            'otp' => '000000',
+            'email' => 'vikram@example.org',
+            'token' => str_repeat('x', 32),
             'password' => 'NewPass#5678',
             'password_confirmation' => 'NewPass#5678',
         ])->assertStatus(422)->assertJsonPath('success', false);
 
         $this->postJson('/api/volunteer/reset-password', [
-            'identifier' => $volunteerCode,
-            'otp' => $otp,
+            'email' => 'vikram@example.org',
+            'token' => $capturedToken,
             'password' => 'NewPass#5678',
             'password_confirmation' => 'NewPass#5678',
         ])->assertStatus(200)->assertJsonPath('success', true);

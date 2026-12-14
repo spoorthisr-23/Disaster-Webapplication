@@ -25,9 +25,9 @@
 
 | Action | Method & Path | Key Fields / Behavior |
 |---|---|---|
-| Submit Live SOS | `POST /api/v1/sos-requests` | Required: `client_message_id`, `latitude`, `longitude`, `priority` (`low\|medium\|high\|critical`). Optional: `emergency_type`, `location_name`, `people_affected`, `required_resources[]` (e.g. `["medical","water"]`), `message`, `requester_name`, `requester_phone`. Returns `201` (or `200` on idempotent retry) with `tracking_code` (`DMS-SOS-YYYY-NNNNNN`) and `associated_camp`. |
-| Track Live SOS | `GET /api/v1/sos-requests/{trackingCode}` | Returns `status` (`pending`, `processing`, `assigned`, `accepted`, `in_progress`, `resolved`, `cancelled`), `required_resources`, `associated_camp`, `assigned_volunteer`, `status_history[]`, `cancelled_at`, `cancellation_reason`. Poll every `10–15s`; stop polling on `resolved`, `cancelled`, or `rejected`. |
-| Cancel SOS | `POST /api/v1/sos-requests/{trackingCode}/cancel` | Optional `{"reason": "..."}`. Disabled in UI once status reaches `resolved`, `rejected`, or `cancelled`. |
+| Submit Live SOS | `POST /api/v1/sos-requests` | Required: `client_message_id`, `latitude`, `longitude`, `priority` (`low\|medium\|high\|critical`). Optional: `emergency_type`, `location_name`, `people_affected`, `required_resources[]` (e.g. `["medical","water"]`), `message`, `requester_name`, `requester_phone`. *(Note: legacy `POST /api/emergency-alerts` & offline sync allow nullable `latitude`/`longitude`.)* Returns `201` (or `200` on idempotent retry) with `tracking_code` (`DMS-SOS-YYYY-NNNNNN`) and `associated_camp`. |
+| Track Live SOS | `GET /api/v1/sos-requests/{trackingCode}` | Returns `status` (`pending`, `processing`, `assigned`, `accepted`, `in_progress`, `resolved`, `cancelled`), nullable `latitude`/`longitude` (`double?`), `required_resources`, `associated_camp`, `responder_assigned`, `assigned_volunteer_code`, `assigned_volunteer_codes[]`, `assigned_volunteers[]` (`volunteer_code`, `assistance_category`, `status`), `status_history[]`, `cancelled_at`, `cancellation_reason`. Poll every `10–15s`; stop polling on `resolved`, `cancelled`, or `rejected`. |
+| Cancel SOS | `POST /api/v1/sos-requests/{trackingCode}/cancel` | Requires `client_message_id` matching the original SOS submission (`403` on mismatch), plus optional `{"reason": "..."}`. Disabled in UI once status reaches `resolved`, `rejected`, or `cancelled`. |
 | Offline P2P Sync | `POST /api/offline-alerts/sync` | Batch array of `1–50` queued SOS payloads (`512 KB` max body). |
 | Public Reads | `GET /api/v1/disaster-events`<br>`GET /api/v1/shelters`<br>`GET /api/v1/shelters/nearby?lat=&lng=&radius_km=` | Active disasters and nearby open shelters sorted by `distance_km`. |
 
@@ -92,11 +92,12 @@ Required headers on all authenticated routes:
 - `POST /api/volunteer/notifications/read-all` — Marks all duty notifications read.
 
 ### D. Emergency Duty Execution & History
-- `GET /api/volunteer/assignments` — Lists active and completed emergency/camp assignments (includes `emergency_request.latitude`, `longitude`, `location_name`, `required_resources`, `status`).
+- `GET /api/volunteer/assignments` — Lists active and completed emergency/camp assignments (includes nullable `emergency_request.latitude`, `longitude`, `navigation_url`, plus `location_name`, `required_resources`, `assistance_category`, `status`). Treat GPS and `navigation_url` as nullable in Android DTOs when an SOS lacks coordinates.
+- `GET /api/v1/emergency-alerts` & `GET /api/v1/emergency-alerts/{id}` — Authorized for all active co-assigned volunteers in `volunteer_assignments` (returns `assigned_volunteers[]` and `navigation_url`).
 - `POST /api/volunteer/assignments/{id}/start-duty` — Optional JSON `{ "note": "Arrived on scene" }`. Transitions `assigned`/`accepted` -> `in_progress` (and is idempotent `200 OK` if already `in_progress`; returns `422` for `completed`/`cancelled`/`rejected`). Always refresh both assignments and notifications after success.
 - `PATCH /api/assignments/{id}/accept` — Accept assignment (`accepted`).
-- `PATCH /api/assignments/{id}/reject` — Body `{ "rejection_reason": "..." }` (frees volunteer back to `available`).
-- `PATCH /api/assignments/{id}/status` — Body `{ "status": "in_progress|completed|cancelled", "note": "..." }`. Use `{"status": "completed"}` for **Complete Duty** and refresh both notifications and assignments afterwards.
+- `PATCH /api/assignments/{id}/reject` — Body `{ "rejection_reason": "..." }` (frees volunteer back to `available` and releases reserved camp inventory).
+- `PATCH /api/assignments/{id}/status` — Body `{ "status": "in_progress|completed|cancelled", "note": "..." }`. Use `{"status": "completed"}` for **Complete Duty** (commits reserved inventory deductions) and `cancelled` (releases reserved inventory); always refresh both notifications and assignments afterwards.
 
 ### E. Camp PIN Verification, Attendance & Field Reports
 - `GET /api/volunteer/pin` & `POST /api/volunteer/pin/regenerate` — Single-use 15-minute 6-digit PIN verified on arrival by Camp Admin.

@@ -40,6 +40,7 @@ class VolunteerVerificationService
 
     /**
      * Determine whether the volunteer is authorized for the given relief camp.
+     * Enforces strict camp-level scope: direct camp assignment or active camp assignment only.
      */
     public function isVolunteerAuthorizedForCamp(Volunteer $volunteer, Shelter $camp): bool
     {
@@ -47,18 +48,10 @@ class VolunteerVerificationService
             return true;
         }
 
-        $assignedToCamp = VolunteerAssignment::where('volunteer_id', $volunteer->volunteer_id)
+        return VolunteerAssignment::where('volunteer_id', $volunteer->volunteer_id)
             ->where('shelter_id', $camp->shelter_id)
             ->whereIn('status', ['assigned', 'accepted', 'in_progress'])
             ->exists();
-
-        if ($assignedToCamp) {
-            return true;
-        }
-
-        return $camp->organization_id !== null
-            && $volunteer->organization_id !== null
-            && (int) $volunteer->organization_id === (int) $camp->organization_id;
     }
 
     /**

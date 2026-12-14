@@ -11,6 +11,16 @@ class NearbyVolunteersRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('expand_radius')) {
+            $parsed = filter_var($this->input('expand_radius'), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($parsed !== null) {
+                $this->merge(['expand_radius' => $parsed]);
+            }
+        }
+    }
+
     public function rules(): array
     {
         return [
@@ -18,6 +28,7 @@ class NearbyVolunteersRequest extends FormRequest
             'lat' => ['nullable', 'numeric', 'between:-90,90'],
             'lng' => ['nullable', 'numeric', 'between:-180,180'],
             'radius_km' => ['nullable', 'numeric', 'min:1', 'max:500'],
+            'expand_radius' => ['nullable', 'boolean'],
             'freshness_minutes' => ['nullable', 'integer', 'min:1', 'max:1440'],
             'limit' => ['nullable', 'integer', 'min:1', 'max:100'],
             'skill' => ['nullable', 'string', 'max:100'],
@@ -42,6 +53,7 @@ class NearbyVolunteersRequest extends FormRequest
 
         return [
             'radius_km' => $validated['radius_km'] ?? null,
+            'expand_radius' => filter_var($validated['expand_radius'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'freshness_minutes' => $validated['freshness_minutes'] ?? null,
             'limit' => $validated['limit'] ?? null,
             'skill' => $validated['skill'] ?? null,

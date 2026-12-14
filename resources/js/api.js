@@ -21,7 +21,20 @@ async function request(endpoint, options = {}) {
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       const errorMsg = data?.message || `Request failed with status ${res.status}`;
-      throw new Error(errorMsg);
+      const error = new Error(errorMsg);
+      error.status = res.status;
+      if (
+        res.status === 401 &&
+        token &&
+        typeof window !== 'undefined' &&
+        !endpoint.startsWith('/login') &&
+        !endpoint.startsWith('/logout')
+      ) {
+        localStorage.removeItem('auth_token');
+        localStorage.removeItem('auth_user');
+        window.dispatchEvent(new CustomEvent('auth:unauthorized'));
+      }
+      throw error;
     }
     return data;
   } catch (err) {
@@ -89,6 +102,8 @@ export const api = {
     request(`/organization/supply-requests/${id}/fulfill`, { method: 'POST' }),
   getOrganizationCamps: () => request('/organization/camps'),
   getOrganizationSosRequests: () => request('/organization/sos-requests'),
+  updateOrganizationSosStatus: (sosId, data) =>
+    request(`/organization/sos-requests/${sosId}/status`, { method: 'PATCH', body: JSON.stringify(data) }),
   getOrganizationNearbyVolunteers: (sosId, params = '') =>
     request(`/organization/sos-requests/${sosId}/nearby-volunteers${params}`),
   assignOrganizationSosVolunteer: (sosId, data) =>
