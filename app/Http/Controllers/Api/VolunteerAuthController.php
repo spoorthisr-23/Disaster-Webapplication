@@ -524,9 +524,11 @@ class VolunteerAuthController extends Controller
             ->limit(30)
             ->get();
 
-        $unreadCount = $user->unreadNotifications()
-            ->where('type', VolunteerDutyAssignedNotification::class)
-            ->count();
+        $unreadCount = $all->count() < 30
+            ? $all->whereNull('read_at')->count()
+            : $user->unreadNotifications()
+                ->where('type', VolunteerDutyAssignedNotification::class)
+                ->count();
 
         $filtered = $unreadOnly ? $all->whereNull('read_at')->values() : $all;
 

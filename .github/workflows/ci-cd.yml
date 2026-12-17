@@ -87,6 +87,13 @@ jobs:
           npm ci || npm install
           npm run build
 
+      - name: Optimize Laravel Caches for Edge
+        run: |
+          php artisan config:clear
+          php artisan route:cache
+          php artisan view:cache
+          php artisan event:cache
+
       - name: Verify Deployment Secrets
         env:
           WASMER_TOKEN: ${{ secrets.WASMER_TOKEN }}

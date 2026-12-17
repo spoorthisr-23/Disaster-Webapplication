@@ -819,15 +819,29 @@ class CampAdminController extends Controller
             });
         }
 
-        return response()->json([
+        $includeNotifications = $request->boolean('include_notifications');
+        $campNotifications = $this->campNotificationsFor($request->user(), $camp, ! $includeNotifications);
+        $unreadCount = $includeNotifications
+            ? $campNotifications->whereNull('read_at')->count()
+            : $campNotifications->count();
+
+        $payload = [
             'camp' => $this->formatCamp($camp),
             'sos_requests' => $relevant->values(),
-            'unread_notifications_count' => $this->campNotificationsFor($request->user(), $camp, true)->count(),
+            'unread_notifications_count' => $unreadCount,
             'recommendations' => CampRecommendation::with('emergencyRequest')
                 ->where('shelter_id', $camp->shelter_id)
                 ->orderByDesc('id')
                 ->get(),
-        ]);
+        ];
+
+        if ($includeNotifications) {
+            $payload['notifications'] = $campNotifications->take(30)
+                ->map(fn ($notification) => $this->notificationService->formatNotification($notification))
+                ->values();
+        }
+
+        return response()->json($payload);
     }
 
     /**

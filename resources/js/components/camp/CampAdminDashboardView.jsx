@@ -50,24 +50,27 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
   const [recForms, setRecForms] = useState({});
   const sosFiltersRef = useRef(sosFilters);
   sosFiltersRef.current = sosFilters;
+  const sosRequestInFlightRef = useRef(false);
+  const notificationsInFlightRef = useRef(false);
 
-  const fetchSosSilent = useCallback(async (filtersOverride) => {
-    const activeFilters = filtersOverride || sosFiltersRef.current;
-    const qs = new URLSearchParams();
-    if (activeFilters.severity) qs.set('severity', activeFilters.severity);
-    if (activeFilters.status) qs.set('status', activeFilters.status);
-    setRefreshingSos(true);
-    try {
-      const res = await api.campAdminSosRequests(qs.toString() ? `?${qs.toString()}` : '');
-      setSosData(res);
-    } catch {
-      // keep existing SOS view visible during background refresh
-    } finally {
-      setRefreshingSos(false);
+  const syncNotificationsFromSosPayload = useCallback((res) => {
+    if (Array.isArray(res?.notifications)) {
+      const unreadCount = res?.unread_notifications_count ?? res.notifications.filter((n) => n.is_unread).length;
+      setNotificationsData({
+        unread_count: unreadCount,
+        notifications: res.notifications,
+      });
+      if (onUnreadCountChange) {
+        onUnreadCountChange(unreadCount);
+      }
+      return true;
     }
-  }, []);
+    return false;
+  }, [onUnreadCountChange]);
 
   const loadNotifications = useCallback(async () => {
+    if (notificationsInFlightRef.current) return;
+    notificationsInFlightRef.current = true;
     try {
       const res = await api.campAdminNotifications();
       const unreadCount = res.unread_count ?? 0;
@@ -80,8 +83,30 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
       }
     } catch {
       // background poll errors should not block current screen
+    } finally {
+      notificationsInFlightRef.current = false;
     }
   }, [onUnreadCountChange]);
+
+  const fetchSosSilent = useCallback(async (filtersOverride) => {
+    if (sosRequestInFlightRef.current) return;
+    sosRequestInFlightRef.current = true;
+    const activeFilters = filtersOverride || sosFiltersRef.current;
+    const qs = new URLSearchParams({ include_notifications: '1' });
+    if (activeFilters.severity) qs.set('severity', activeFilters.severity);
+    if (activeFilters.status) qs.set('status', activeFilters.status);
+    setRefreshingSos(true);
+    try {
+      const res = await api.campAdminSosRequests(qs.toString() ? `?${qs.toString()}` : '');
+      setSosData(res);
+      syncNotificationsFromSosPayload(res);
+    } catch {
+      // keep existing SOS view visible during background refresh
+    } finally {
+      sosRequestInFlightRef.current = false;
+      setRefreshingSos(false);
+    }
+  }, [syncNotificationsFromSosPayload]);
 
   const sectionCacheRef = useRef({});
   sectionCacheRef.current = {
@@ -142,17 +167,19 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
       } else if (activeSection === 'requests') {
         setSupplyData(await api.campAdminSupplyRequests());
       } else if (activeSection === 'sos') {
-        const qs = new URLSearchParams();
+        const qs = new URLSearchParams({ include_notifications: '1' });
         if (sosFilters.severity) qs.set('severity', sosFilters.severity);
         if (sosFilters.status) qs.set('status', sosFilters.status);
         const res = await api.campAdminSosRequests(qs.toString() ? `?${qs.toString()}` : '');
         setSosData(res);
-        const unreadCount = res?.unread_notifications_count ?? 0;
-        if (unreadCount === 0) {
-          setNotificationsData({ unread_count: 0, notifications: [] });
-          if (onUnreadCountChange) onUnreadCountChange(0);
-        } else {
-          loadNotifications();
+        if (!syncNotificationsFromSosPayload(res)) {
+          const unreadCount = res?.unread_notifications_count ?? 0;
+          if (unreadCount === 0) {
+            setNotificationsData({ unread_count: 0, notifications: [] });
+            if (onUnreadCountChange) onUnreadCountChange(0);
+          } else {
+            loadNotifications();
+          }
         }
       } else if (activeSection === 'activities') {
         const res = await api.campAdminActivities();
@@ -163,7 +190,7 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
     } finally {
       setLoading(false);
     }
-  }, [activeSection, sosFilters, loadNotifications, onUnreadCountChange]);
+  }, [activeSection, sosFilters, loadNotifications, onUnreadCountChange, syncNotificationsFromSosPayload]);
 
   useEffect(() => {
     loadSection();
@@ -171,11 +198,13 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
 
   useEffect(() => {
     const timer = setInterval(() => {
-      loadNotifications();
+      if (typeof document !== 'undefined' && document.hidden) return;
       if (activeSection === 'sos') {
         fetchSosSilent();
+      } else {
+        loadNotifications();
       }
-    }, 20000);
+    }, 30000);
     return () => clearInterval(timer);
   }, [loadNotifications, fetchSosSilent, activeSection]);
 
@@ -823,12 +852,11 @@ export function CampAdminDashboardView({ activeSection = 'overview', setActiveSe
                   </select>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-[#5B6475]">Auto-refreshing every 10s</span>
+                  <span className="text-[11px] text-[#5B6475]">Auto-refreshing every 30s</span>
                   <button
                     type="button"
                     onClick={() => {
                       fetchSosSilent();
-                      loadNotifications();
                     }}
                     disabled={refreshingSos}
                     className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-[#D8DEE8] bg-white hover:bg-slate-50 font-semibold text-[#172033] disabled:opacity-60 cursor-pointer"
