@@ -114,13 +114,15 @@ jobs:
           WASMER_TOKEN: ${{ secrets.WASMER_TOKEN }}
         run: |
           wasmer login "$WASMER_TOKEN"
-          CURRENT_USER=$(wasmer whoami 2>/dev/null | awk '{print $NF}' | tr -d '[:space:]')
+          WHOAMI_OUT=$(wasmer whoami 2>&1 || true)
+          echo "$WHOAMI_OUT"
+          CURRENT_USER=$(echo "$WHOAMI_OUT" | awk '{print $NF}' | tr -d '[:space:]')
           echo "Authenticated Wasmer username: '$CURRENT_USER'"
-          if [ -n "$CURRENT_USER" ] && [ "$CURRENT_USER" != "logged" ]; then
-            sed -i "s/^owner: .*/owner: $CURRENT_USER/" app.yaml
-            sed -i "s|^name = \".*/|name = \"$CURRENT_USER/|" wasmer.toml
-            sed -i '/^app_id:/d' app.yaml
+          if [ "$CURRENT_USER" != "spoorthi-23" ]; then
+            echo "::error::WASMER_TOKEN must authenticate as 'spoorthi-23' (got '${CURRENT_USER}'). Regenerate the token in Wasmer Account Settings and update the GitHub WASMER_TOKEN secret."
+            exit 1
           fi
+          wasmer app info da_KAmI3tXUmJPa
 
       - name: Auto-bump Package Version
         run: |
@@ -132,9 +134,14 @@ jobs:
         env:
           TIDB_PASSWORD: ${{ secrets.TIDB_PASSWORD }}
         run: |
-          PASS="${TIDB_PASSWORD:-eq5NxBAQZUoL2tqE}"
-          sed -i "s/\${DB_PASSWORD}/$PASS/g" app.yaml
+          if [ -z "$TIDB_PASSWORD" ]; then
+            echo "::error::TIDB_PASSWORD secret is missing! Please add it in GitHub Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          python3 -c "import os, pathlib; p = pathlib.Path('app.yaml'); p.write_text(p.read_text().replace('\${DB_PASSWORD}', os.environ['TIDB_PASSWORD']))"
           echo "Successfully injected database credentials into app.yaml"
 
       - name: Deploy to Wasmer Edge
+        env:
+          WASMER_TOKEN: ${{ secrets.WASMER_TOKEN }}
         run: wasmer deploy --non-interactive --no-wait
