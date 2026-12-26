@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\EmergencyRequest;
 use App\Models\EmergencyRequestStatusHistory;
 use App\Models\OfflineSyncRecord;
+use App\Models\Organization;
 use App\Models\Shelter;
 use App\Support\GeoDistance;
 use Carbon\CarbonInterface;
@@ -73,6 +74,7 @@ class EmergencyAlertService
         $requiredResources = $this->normalizeResources($payload['required_resources'] ?? null);
         $explicitShelterId = isset($payload['shelter_id']) ? (int) $payload['shelter_id'] : null;
         $bestCamp = $this->resolveBestCamp($latitude, $longitude, $requiredResources ?? [], $explicitShelterId);
+        $fallbackOrg = $bestCamp === null ? $this->resolveFallbackOrganization($latitude, $longitude) : null;
 
         try {
             $alert = DB::transaction(function () use (
@@ -88,7 +90,8 @@ class EmergencyAlertService
                 $latitude,
                 $longitude,
                 $requiredResources,
-                $bestCamp
+                $bestCamp,
+                $fallbackOrg
             ) {
                 $tempNumber = 'TMP-' . str_replace('.', '', uniqid('', true));
                 $receivedAt = $now;
@@ -111,7 +114,7 @@ class EmergencyAlertService
                     'longitude' => $longitude,
                     'shelter_id' => $bestCamp['shelter']->shelter_id ?? null,
                     'camp_distance_km' => $bestCamp['distance_km'] ?? null,
-                    'organization_id' => $bestCamp['shelter']->organization_id ?? null,
+                    'organization_id' => $bestCamp['shelter']->organization_id ?? $fallbackOrg?->id,
                     'people_affected' => max(1, (int) ($payload['people_affected'] ?? 1)),
                     'priority' => $priority,
                     'status' => $normalizedStatus,
@@ -129,7 +132,7 @@ class EmergencyAlertService
 
                 $campNote = isset($bestCamp['shelter'])
                     ? " Associated with camp {$bestCamp['shelter']->shelter_name}."
-                    : '';
+                    : ($fallbackOrg ? " Routed to organization {$fallbackOrg->name} (no camp within 50 km)." : '');
 
                 EmergencyRequestStatusHistory::create([
                     'emergency_request_id' => $alert->id,
@@ -271,6 +274,40 @@ class EmergencyAlertService
             'shelter' => $best['shelter'],
             'distance_km' => $best['distance_km'],
         ];
+    }
+
+    /**
+     * When no relief camp falls within the camp-matching radius, route the SOS
+     * to the nearest active organization (without assigning a far-away shelter).
+     */
+    public function resolveFallbackOrganization(?float $latitude, ?float $longitude): ?Organization
+    {
+        if ($latitude !== null && $longitude !== null) {
+            /** @var \Illuminate\Database\Eloquent\Collection<int, Shelter> $shelters */
+            $shelters = Shelter::with('organization')
+                ->whereNotNull('organization_id')
+                ->whereNotNull('latitude')
+                ->whereNotNull('longitude')
+                ->where('status', '!=', 'CLOSED')
+                ->get();
+
+            $nearest = $shelters
+                ->filter(fn ($s) => $s->organization !== null && strtolower((string) ($s->organization->status ?? 'active')) === 'active')
+                ->map(fn ($s) => [
+                    'organization' => $s->organization,
+                    'distance_km' => GeoDistance::haversineKm($latitude, $longitude, (float) $s->latitude, (float) $s->longitude),
+                ])
+                ->sortBy('distance_km')
+                ->first();
+
+            if ($nearest && $nearest['organization'] instanceof Organization) {
+                return $nearest['organization'];
+            }
+        }
+
+        $activeOrgs = Organization::where('status', 'active')->limit(2)->get();
+
+        return $activeOrgs->count() === 1 ? $activeOrgs->first() : null;
     }
 
     private function normalizeResources(mixed $resources): ?array

@@ -318,4 +318,112 @@ class PublicSosAndOfflineSyncTest extends TestCase
             ->assertJsonPath('data.status', 'cancelled')
             ->assertJsonPath('data.cancellation_reason', 'Rescued by family');
     }
+
+    public function test_public_sos_outside_camp_radius_routes_to_nearest_active_organization(): void
+    {
+        $nearOrg = Organization::create([
+            'name' => 'Near Relief Org',
+            'registration_number' => 'ORG-NEAR-01',
+            'phone' => '9999900011',
+            'email' => 'near@example.org',
+            'area' => 'Bengaluru',
+            'status' => 'active',
+        ]);
+        $farOrg = Organization::create([
+            'name' => 'Far Relief Org',
+            'registration_number' => 'ORG-FAR-02',
+            'phone' => '9999900022',
+            'email' => 'far@example.org',
+            'area' => 'Delhi',
+            'status' => 'active',
+        ]);
+
+        $nearCamp = Shelter::create([
+            'shelter_name' => 'Bengaluru Hub Camp',
+            'camp_type' => 'relief_camp',
+            'area' => 'Bengaluru',
+            'latitude' => 12.9271,
+            'longitude' => 77.5265,
+            'capacity' => 150,
+            'current_occupancy' => 10,
+            'status' => 'OPEN',
+            'organization_id' => $nearOrg->id,
+        ]);
+        Shelter::create([
+            'shelter_name' => 'Delhi Hub Camp',
+            'camp_type' => 'relief_camp',
+            'area' => 'Delhi',
+            'latitude' => 28.6139,
+            'longitude' => 77.2090,
+            'capacity' => 150,
+            'current_occupancy' => 10,
+            'status' => 'OPEN',
+            'organization_id' => $farOrg->id,
+        ]);
+
+        $nearOrgUser = User::create([
+            'name' => 'Near Org Admin',
+            'email' => 'near.admin@example.org',
+            'password' => Hash::make('Secret@123'),
+            'role' => 'organization',
+            'is_active' => true,
+            'organization_id' => $nearOrg->id,
+        ]);
+        $farOrgUser = User::create([
+            'name' => 'Far Org Admin',
+            'email' => 'far.admin@example.org',
+            'password' => Hash::make('Secret@123'),
+            'role' => 'organization',
+            'is_active' => true,
+            'organization_id' => $farOrg->id,
+        ]);
+        $campAdminUser = User::create([
+            'name' => 'Camp Admin',
+            'email' => 'camp.near@example.org',
+            'password' => Hash::make('Secret@123'),
+            'role' => 'camp_admin',
+            'is_active' => true,
+            'organization_id' => $nearOrg->id,
+            'shelter_id' => $nearCamp->shelter_id,
+        ]);
+
+        // ~151 km from Bengaluru Hub Camp (outside 50 km camp matching radius)
+        $res = $this->postJson('/api/v1/sos-requests', [
+            'client_message_id' => 'remote-sos-001',
+            'emergency_type' => 'Medical',
+            'message' => 'Remote medical SOS',
+            'latitude' => 13.3280,
+            'longitude' => 76.2481,
+        ])->assertStatus(201)
+            ->assertJsonPath('data.associated_camp', null);
+
+        $trackingCode = $res->json('data.tracking_code');
+        $stored = EmergencyRequest::where('request_number', $trackingCode)->firstOrFail();
+
+        $this->assertNull($stored->shelter_id);
+        $this->assertSame($nearOrg->id, (int) $stored->organization_id);
+
+        // Nearest org sees it in its SOS queue
+        $nearToken = $nearOrgUser->createToken('near')->plainTextToken;
+        $this->withToken($nearToken)
+            ->getJson('/api/organization/sos-requests')
+            ->assertOk()
+            ->assertJsonFragment(['tracking_code' => $trackingCode]);
+
+        // Other org does NOT see it
+        $this->app['auth']->forgetGuards();
+        $farToken = $farOrgUser->createToken('far')->plainTextToken;
+        $this->withToken($farToken)
+            ->getJson('/api/organization/sos-requests')
+            ->assertOk()
+            ->assertJsonMissing(['tracking_code' => $trackingCode]);
+
+        // Camp admin does NOT get a far-away SOS outside 50 km
+        $this->app['auth']->forgetGuards();
+        $campToken = $campAdminUser->createToken('camp')->plainTextToken;
+        $this->withToken($campToken)
+            ->getJson('/api/camp-admin/sos-requests')
+            ->assertOk()
+            ->assertJsonMissing(['request_number' => $trackingCode]);
+    }
 }
