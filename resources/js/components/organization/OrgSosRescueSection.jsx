@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Circle, MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
 import { api } from '../../api';
@@ -59,13 +59,20 @@ function createRescueIcon(kind, label) {
 
 function FocusRescueMap({ points, focusPoint }) {
   const map = useMap();
+  const lastFocusKeyRef = useRef(null);
 
   useEffect(() => {
     if (focusPoint && hasValidCoords(focusPoint[0], focusPoint[1])) {
+      const nextKey = `focus:${focusPoint[0]},${focusPoint[1]}`;
+      if (lastFocusKeyRef.current === nextKey) return;
+      lastFocusKeyRef.current = nextKey;
       map.setView(focusPoint, 12, { animate: true });
       return;
     }
     if (!points || points.length === 0) return;
+    const nextKey = `bounds:${points.map((p) => `${p[0]},${p[1]}`).join('|')}`;
+    if (lastFocusKeyRef.current === nextKey) return;
+    lastFocusKeyRef.current = nextKey;
     if (points.length === 1) {
       map.setView(points[0], 12, { animate: true });
       return;
@@ -354,7 +361,7 @@ export function OrgSosRescueSection({ onUpdated }) {
           )}
 
           <div className="h-64 w-full">
-            <MapContainer center={DEFAULT_MAP_CENTER} zoom={11} className="h-full w-full z-0" scrollWheelZoom={false}>
+            <MapContainer center={DEFAULT_MAP_CENTER} zoom={11} className="h-full w-full z-0" scrollWheelZoom={true}>
               <TileLayer
                 attribution="&copy; OpenStreetMap contributors"
                 url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
